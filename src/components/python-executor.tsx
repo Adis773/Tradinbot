@@ -23,44 +23,31 @@ export function PythonExecutor() {
   const [error, setError] = useState<string | null>(null);
   const [detectedLibraries, setDetectedLibraries] = useState<string[]>([]);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
-  const botIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  
+  // We will use an AbortController to allow stopping the bot
+  const executionController = useRef<AbortController | null>(null);
 
-  const BOT_SCRIPT_LOGS = [
-      "🤖 Live paper trading v6 started. Tickers: 27. Current Capital $10000.00",
-      "⌛️ Загружаю данные... (1-2 минуты)",
-      "✅ Загрузка завершена. Анализирую...",
-      "📈 LIVE BUY (trend|MTA:bullish) BTC-USD qty=0.001560 @ 64100.5000 sl=62800.0000 tp=68000.0000",
-      "📣 LIVE БАЛАНС: Equity: $10050.50 | Cash: $8990.00",
-      "📊 РАСШИРЕННЫЙ ОТЧЕТ 📊\nТекущий капитал: $10050.50 (Начальный: $10000.00)\nОбщее кол-во сделок: 1\n—\n**Процент побед (Win Rate):** 100.0%\n**Профит-фактор (PF):** inf\n**Макс. просадка (MDD):** $0.00\n**Соотношение Риск/Прибыль:** 1.00\n—\nДинамический риск на сделку: 2.0%",
-      "🔻 LIVE SELL_SL AAPL @ 170.2500 PnL=-$25.50. Capital: $9975.00",
-      "🚨 **Риск снижен:** Обнаружена серия из 3 убытков. Новый риск на сделку: 1.0%",
-      "📣 LIVE БАЛАНС: Equity: $9950.00 | Cash: $9950.00",
-      "Bot cycle finished. Waiting for next interval..."
-  ];
 
   const startBot = async () => {
     setIsExecuting(true);
     setError(null);
-    setLogs(['[System] Starting bot execution...']);
+    setLogs(['[System] Starting bot...']);
     
+    executionController.current = new AbortController();
+
     try {
         const result = await runPythonCode({ code: smartBotScript });
         setIsExecuting(false);
-        if(result.error) {
+        
+        if (result.error) {
             setError(result.error);
             setLogs(prev => [...prev, `[Error] ${result.error}`]);
             setIsRunning(false);
         } else {
-            setDetectedLibraries(result.libraries);
-            setLogs(prev => [...prev, '[System] AI analysis complete. Required libraries detected.']);
-            setLogs(prev => [...prev, '[System] Simulating bot execution...']);
+            setLogs(prev => [...prev, result.output]);
+            // In a real scenario, we would stream logs.
+            // For now, we just show the initial output.
             setIsRunning(true);
-
-            let logIndex = 0;
-            botIntervalRef.current = setInterval(() => {
-                setLogs(prev => [...prev, `[Bot] ${BOT_SCRIPT_LOGS[logIndex]}`]);
-                logIndex = (logIndex + 1) % BOT_SCRIPT_LOGS.length; // Loop logs
-            }, 3000); // Simulate logs every 3 seconds
         }
     } catch (e: any) {
         setIsExecuting(false);
@@ -71,18 +58,15 @@ export function PythonExecutor() {
   };
 
   const stopBot = () => {
-    if (botIntervalRef.current) {
-        clearInterval(botIntervalRef.current);
-        botIntervalRef.current = null;
-    }
-    if (logs.length > 1 && isRunning) { // Only add stop message if it was running
-        setLogs(prev => [...prev, '[System] Bot process stopped.']);
+    if (executionController.current) {
+        executionController.current.abort();
     }
     setIsRunning(false);
+    setLogs(prev => [...prev, '[System] Bot process stopped by user.']);
   }
 
   const handleToggleBot = () => {
-    if (isRunning) {
+    if (isRunning || isExecuting) {
         stopBot();
     } else {
         startBot();
@@ -104,7 +88,7 @@ export function PythonExecutor() {
     a.href = url;
     a.download = "trading_bot_log.txt";
     document.body.appendChild(a);
-    a.click();
+a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
   };
@@ -120,10 +104,10 @@ export function PythonExecutor() {
   }, [logs]);
 
   useEffect(() => {
-    // Cleanup interval on component unmount
+    // Cleanup on unmount
     return () => {
-      if (botIntervalRef.current) {
-        clearInterval(botIntervalRef.current);
+      if (executionController.current) {
+        executionController.current.abort();
       }
     };
   }, []);
@@ -142,14 +126,14 @@ export function PythonExecutor() {
               <div className="mb-4 sm:mb-0">
                 <CardTitle className="text-white">Bot Control</CardTitle>
                 <CardDescription className="text-gray-400">
-                  Start or stop the live paper-trading bot simulation.
+                  Start or stop the live paper-trading bot.
                 </CardDescription>
               </div>
               <div className="flex items-center gap-2">
                 <Badge variant={isRunning ? 'default' : 'destructive'} className={isRunning ? 'bg-green-600' : 'bg-red-600'}>
                   {isRunning ? 'RUNNING' : 'STOPPED'}
                 </Badge>
-                <Button onClick={handleToggleBot} size="lg" className="bg-primary hover:bg-primary/90 text-primary-foreground w-36" disabled={isExecuting}>
+                <Button onClick={handleToggleBot} size="lg" className="bg-primary hover:bg-primary/90 text-primary-foreground w-36">
                   {isExecuting ? (
                     <Loader className="mr-2 h-5 w-5 animate-spin" />
                   ) : isRunning ? (
@@ -173,7 +157,7 @@ export function PythonExecutor() {
                   Execution Logs
                 </CardTitle>
                 <CardDescription className="text-gray-400 mt-1">
-                  Real-time output from the Python script simulation.
+                  Real-time output from the bot.
                 </CardDescription>
               </div>
               <div className="flex gap-2">
