@@ -1,3 +1,5 @@
+import { PythonPlayground } from "@/components/python-playground";
+
 export default function Home() {
-  return <></>;
+  return <PythonPlayground />;
 }
