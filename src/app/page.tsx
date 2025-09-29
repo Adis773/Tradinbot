@@ -1,5 +1,5 @@
-import { PythonPlayground } from "@/components/python-playground";
+import { TradingBot } from "@/components/trading-bot";
 
 export default function Home() {
-  return <PythonPlayground />;
+  return <TradingBot />;
 }
