@@ -13,35 +13,32 @@ import { Play, StopCircle, Trash2, Download, Terminal, Loader } from "lucide-rea
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { PythonIcon } from "@/components/icons";
-import { runPythonCode } from "@/app/actions";
-import { smartBotScript } from "@/lib/smart-bot-script";
+import { runTradingBotAction } from "@/app/actions";
 
 export function PythonExecutor() {
   const [isExecuting, setIsExecuting] = useState(false);
   const [logs, setLogs] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [detectedLibraries, setDetectedLibraries] = useState<string[]>([]);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
 
-  const startAnalysis = async () => {
+  const startBot = async () => {
     setIsExecuting(true);
     setError(null);
-    setDetectedLibraries([]);
-    setLogs(['[System] Analyzing Python script with AI...']);
+    setLogs(['[System] Starting trading bot...']);
 
     try {
-        const result = await runPythonCode({ code: smartBotScript });
+        // We'll use a default ticker for now. This can be made selectable later.
+        const result = await runTradingBotAction({ ticker: "AAPL" });
         
         if (result.error) {
             setError(result.error);
             setLogs(prev => [...prev, `[Error] ${result.error}`]);
         } else {
-            setLogs(prev => [...prev, result.output]);
-            setDetectedLibraries(result.libraries);
+            setLogs(prev => [...prev, result.log]);
         }
     } catch (e: any) {
-        setError("Failed to run script analysis.");
-        setLogs(prev => [...prev, `[Error] Failed to run script analysis: ${e.message}`]);
+        setError("Failed to run bot.");
+        setLogs(prev => [...prev, `[Error] Failed to run bot: ${e.message}`]);
     } finally {
         setIsExecuting(false);
     }
@@ -50,7 +47,6 @@ export function PythonExecutor() {
   const handleClearLogs = () => {
     setLogs([]);
     setError(null);
-    setDetectedLibraries([]);
   };
 
   const handleDownloadLog = () => {
@@ -61,15 +57,14 @@ export function PythonExecutor() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "analysis_log.txt";
+    a.download = "bot_log.txt";
     document.body.appendChild(a);
-    a.click();
+a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
   };
 
   useEffect(() => {
-    // Auto-scroll to the bottom
     if (scrollAreaRef.current) {
         const viewport = scrollAreaRef.current.querySelector('div[data-radix-scroll-area-viewport]');
         if (viewport) {
@@ -89,19 +84,19 @@ export function PythonExecutor() {
           <CardHeader>
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center">
               <div className="mb-4 sm:mb-0">
-                <CardTitle className="text-white">AI Code Analysis</CardTitle>
+                <CardTitle className="text-white">Trading Bot Control</CardTitle>
                 <CardDescription className="text-gray-400">
-                  Analyze the Python script to detect required libraries.
+                  Start and stop the trading bot.
                 </CardDescription>
               </div>
               <div className="flex items-center gap-2">
-                 <Button onClick={startAnalysis} size="lg" className="bg-primary hover:bg-primary/90 text-primary-foreground w-48" disabled={isExecuting}>
+                 <Button onClick={startBot} size="lg" className="bg-primary hover:bg-primary/90 text-primary-foreground w-48" disabled={isExecuting}>
                   {isExecuting ? (
                     <Loader className="mr-2 h-5 w-5 animate-spin" />
                   ) : (
                     <Play className="mr-2 h-5 w-5" />
                   )}
-                  {isExecuting ? "Analyzing..." : "Analyze Script"}
+                  {isExecuting ? "Running..." : "Start Bot"}
                 </Button>
               </div>
             </div>
@@ -114,10 +109,10 @@ export function PythonExecutor() {
               <div>
                 <CardTitle className="text-white flex items-center gap-2">
                   <Terminal />
-                  Analysis Logs
+                  Bot Logs
                 </CardTitle>
                 <CardDescription className="text-gray-400 mt-1">
-                  Output from the AI analysis process.
+                  Live output from the trading bot.
                 </CardDescription>
               </div>
               <div className="flex gap-2">
@@ -143,16 +138,6 @@ export function PythonExecutor() {
                 </Button>
               </div>
             </div>
-             {detectedLibraries.length > 0 && (
-                <div className="mt-4">
-                    <p className="text-sm text-gray-400 mb-2">Detected libraries:</p>
-                    <div className="flex flex-wrap gap-2">
-                        {detectedLibraries.map(lib => (
-                            <Badge key={lib} variant="secondary" className="bg-gray-700 text-gray-300">{lib}</Badge>
-                        ))}
-                    </div>
-                </div>
-            )}
           </CardHeader>
           <CardContent className="flex-1 flex flex-col p-0">
             <ScrollArea className="flex-1 bg-black" ref={scrollAreaRef}>
@@ -166,7 +151,7 @@ export function PythonExecutor() {
                   ))
                 ) : (
                   <div className="flex items-center justify-center h-full text-gray-500">
-                    <p>Press "Analyze Script" to begin.</p>
+                    <p>Press "Start Bot" to begin.</p>
                   </div>
                 )}
               </div>
