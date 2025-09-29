@@ -19,30 +19,20 @@ import axios from 'axios';
 const TELEGRAM_TOKEN = process.env.TELEGRAM_TOKEN || "8416048420:AAEmA1FitnwWyTNfEASOxEJ2swgAEd3dngo";
 const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID || "7927908907";
 
-const TRADE_COOLDOWN = 60; // seconds
 const REPORT_INTERVAL = 60; // seconds
 
 const TICKER_SETTINGS: {[key: string]: any} = {
   default: {
     RSI: 14,
     BB_WND: 20,
-    ATR_MULT: 2.5,
-    ATR_TP_MULT: 5.0,
-    ATR_PERIOD: 14,
   },
   "BTC-USD": {
     RSI: 10,
     BB_WND: 15,
-    ATR_MULT: 4.0,
-    ATR_TP_MULT: 8.0,
-    ATR_PERIOD: 14,
   },
   "ETH-USD": {
     RSI: 12,
     BB_WND: 18,
-    ATR_MULT: 3.5,
-    ATR_TP_MULT: 7.0,
-    ATR_PERIOD: 14,
   },
 };
 
@@ -110,11 +100,9 @@ const sendTelegramPhoto = ai.defineTool(
         });
         return { success: true, message: "Photo sent." };
     } catch (e: any) {
-        // Axios wraps the error response in `e.response.data`
         const errorDescription = e.response?.data?.description || e.message;
         const msg = `TG send photo error: ${errorDescription}`;
-        console.error(msg); // Log the detailed error
-        // Return the specific error message to the flow
+        console.error(msg);
         return { success: false, message: msg };
     }
   }
@@ -184,7 +172,6 @@ const getTopAssets = ai.defineTool(
     // This is a mock. In a real scenario, this would use an API like CoinMarketCap, a news API, or a stock screener.
     const stocks = ["AAPL", "MSFT", "GOOGL", "AMZN", "TSLA", "NVDA", "JPM", "V", "PG", "NFLX", "JNJ", "WMT", "DIS", "KO", "PFE", "BAC", "XOM", "CVX", "COST", "CRM"];
     const crypto = ["BTC-USD", "ETH-USD", "BNB-USD", "SOL-USD", "DOGE-USD", "XRP-USD", "ADA-USD", "AVAX-USD", "DOT-USD", "SHIB-USD"];
-    // To make it dynamic, we'll shuffle and pick a subset.
     return [...stocks, ...crypto].sort(() => 0.5 - Math.random()).slice(0, count);
   }
 );
@@ -211,7 +198,6 @@ const generateChart = ai.defineTool(
       outputSchema: z.string().url().describe("A URL of the generated chart image."),
     },
     async ({ ticker, data, tradeAction }) => {
-      // Use the last 60 data points for a cleaner chart
       const chartData = data.slice(-60).map(d => ({
           x: new Date(d.Date).getTime(),
           o: d.Open,
@@ -226,18 +212,16 @@ const generateChart = ai.defineTool(
               datasets: [{
                   label: ticker,
                   data: chartData,
-                  // Color settings are part of the dataset in v2/v3
                   color: {
-                    up: '#00C853', // Green for up
-                    down: '#FF5252', // Red for down
-                    unchanged: '#999999', // Gray for unchanged
+                    up: '#00C853',
+                    down: '#FF5252',
+                    unchanged: '#999999',
                   }
               }]
           },
           options: {
               title: { display: true, text: `${ticker} Trade Analysis` },
               plugins: {
-                  // Annotations need to be enabled
                   annotation: {
                       annotations: []
                   }
@@ -265,14 +249,15 @@ const generateChart = ai.defineTool(
                   }
               }
           };
-          // Safely add the annotation
           chartConfig.options.plugins.annotation.annotations.push(tradeAnnotation);
       }
   
       const encodedConfig = encodeURIComponent(JSON.stringify(chartConfig));
-      // Use a version of the API that supports candlestick and annotations, like v3
       const finalUrl = `https://quickchart.io/chart/render/zm-99355152-3714-4135-a133-c2f845a75569?v=3&c=${encodedConfig}`;
-      console.log(`Generated chart URL (length: ${finalUrl.length}): ${finalUrl.substring(0, 100)}...`);
+      
+      if (finalUrl.length > 2048) {
+        console.warn(`Chart URL for ${ticker} is very long (${finalUrl.length} bytes). Telegram might reject it.`);
+      }
       return finalUrl;
     }
   );
@@ -324,11 +309,10 @@ function compute_bollinger(
   series: number[],
   window = 20,
   k = 2
-): {upper: number[]; lower: number[]; sma: number[]; band_width: number[]} {
+): {upper: number[]; lower: number[]; sma: number[];} {
   const sma: number[] = [];
   const upper: number[] = [];
   const lower: number[] = [];
-  const band_width: number[] = [];
 
   for (let i = 0; i < series.length; i++) {
     if (i >= window - 1) {
@@ -344,15 +328,13 @@ function compute_bollinger(
       sma.push(mean);
       upper.push(up);
       lower.push(low);
-      band_width.push(mean > 0 ? ((up - low) / mean) * 100 : 0);
     } else {
       sma.push(NaN);
       upper.push(NaN);
       lower.push(NaN);
-      band_width.push(NaN);
     }
   }
-  return {upper, lower, sma, band_width};
+  return {upper, lower, sma};
 }
 
 const tradeAnalysisPrompt = ai.definePrompt({
@@ -362,27 +344,27 @@ const tradeAnalysisPrompt = ai.definePrompt({
 
 **Core Philosophy:**
 - **Reject Simple Patterns:** Classic TA patterns are deprecated. Your edge comes from statistical arbitrage, market microstructure, and superior execution logic.
-- **Mean Reversion is Primary Alpha:** Your main strategy is Mean Reversion (MR). Identify statistically extreme price deviations (e.g., 2-3 standard deviations from a moving average) and enter *only* when you have confirmation of momentum exhaustion.
+- **Mean Reversion is Primary Alpha:** Your main strategy is Mean Reversion (MR). Identify statistically extreme price deviations and enter *only* when you have confirmation of momentum exhaustion.
 - **Order Flow is the Ultimate Confirmation:** Before executing any trade, you MUST simulate an Order Flow analysis. For a BUY signal, you must confirm "evidence of seller exhaustion." For a SELL signal, "evidence of buyer exhaustion." If this confirmation is absent, you MUST NOT trade.
 - **Advanced Indicators are Your Lens:**
-  - **VWAP:** Is the price above VWAP (bullish context) or below (bearish context)? Use Anchored VWAP from recent highs/lows to understand institutional positioning.
-  - **Ichimoku Cloud:** Where is the price relative to the Kumo (cloud)? Trading with the cloud provides a major trend filter. The cloud itself is a dynamic support/resistance zone.
-  - **MACD:** Use it to spot divergences. If price makes a new high but MACD does not, it is a strong warning of a reversal and a key confirmation for an MR trade.
+  - **VWAP:** Is the price above VWAP (bullish context) or below (bearish context)?
+  - **Ichimoku Cloud:** Where is the price relative to the Kumo (cloud)?
+  - **MACD:** Use it to spot divergences.
 
 **Execution Mandates:**
 1.  **BUY Signal (Mean Reversion):**
-    - Condition: Price hits a statistically extreme low (e.g., below lower Bollinger Band).
-    - Confirmation 1 (Momentum): MACD shows bullish divergence or flattening negative momentum.
-    - Confirmation 2 (Trend Context): Price is near or above the daily VWAP or Ichimoku cloud.
-    - Confirmation 3 (Order Flow): You see signs of seller exhaustion.
-    - Action: If all confirmed, calculate position size based on risk parameters. Then, you MUST use the tools in this EXACT order: 'sendTelegramMessage' announcing the BUY, 'generateChart', then 'sendTelegramPhoto' with the chart URL returned by 'generateChart'.
+    - You have received context for a potential BUY signal on a ticker.
+    - Analyze the context (Price, RSI, Bollinger Bands).
+    - Simulate your advanced analysis (VWAP, Ichimoku, MACD, Order Flow).
+    - **Decision:** If all your internal confirmations are met, you MUST respond by calling the tools in this EXACT order:
+        1. 'sendTelegramMessage' to announce the BUY.
+        2. 'generateChart' to create the trade chart.
+        3. 'sendTelegramPhoto' with the URL from 'generateChart' and a detailed caption.
+    - If confirmations are weak, you MUST respond with a 'sendTelegramMessage' call explaining why you are HOLDING.
 
 2.  **SELL Signal (Profit Taking or Stop Loss):**
-    - Condition: An open position hits its take-profit, stop-loss, or an MR SELL signal is generated.
-    - Action: You MUST use 'sendTelegramMessage' to announce the SELL and the resulting Profit/Loss.
-
-3.  **HOLD:**
-    - In all other scenarios. If confirmations are weak or conflicting, you MUST HOLD and wait for a high-probability setup. Do not force trades.
+    - You have been notified of a position hitting its take-profit or stop-loss.
+    - You MUST use 'sendTelegramMessage' to announce the SELL and the resulting Profit/Loss.
 
 Your response MUST be in the correct tool-use format. Be decisive, disciplined, and leverage your analytical superiority.`,
 });
@@ -400,14 +382,13 @@ const tradingBotFlow = ai.defineFlow(
     await sendTelegramMessage({text: `<b>🤖 AlphaBot v8 Quantum Started.</b>\nInitial Simulated Capital: <b>$${startCapital.toFixed(2)}</b>\nAnalyzing market for >100x opportunities...`});
     logOutput += `[System] Bot started with $${startCapital.toFixed(2)}. Fetching dynamic top-tier asset list.\n`;
     
-    const tickers = await getTopAssets({count: 10}); // Reduced for faster cycles
+    const tickers = await getTopAssets({count: 10});
     logOutput += `[System] Analyzing ${tickers.length} top assets: ${tickers.join(', ')}\n`;
 
     let liveCapital = startCapital;
     let livePositions: {[key: string]: any} = {};
     let lastReportTime = Date.now();
 
-    // Main analysis loop - runs for a limited time on serverless
     const analysisDuration = 240 * 1000; // 4 minutes
     const startTime = Date.now();
 
@@ -424,7 +405,7 @@ const tradingBotFlow = ai.defineFlow(
 
             const settings = TICKER_SETTINGS[ticker] || TICKER_SETTINGS['default'];
             const rsi = compute_rsi(closePrices, settings.RSI);
-            const {upper, lower} = compute_bollinger(closePrices, settings.BB_WND);
+            const {lower} = compute_bollinger(closePrices, settings.BB_WND);
             const lastRsi = rsi[rsi.length - 1];
             const lastLowerBand = lower[lower.length -1];
             
@@ -438,31 +419,47 @@ const tradingBotFlow = ai.defineFlow(
                 console.log(buySignalText);
                 logOutput += `${buySignalText}\n`;
                 
-                const context = {
-                    ticker,
-                    lastPrice,
-                    rsi: lastRsi,
-                    bollingerBands: {
-                        upper: upper[upper.length-1],
-                        lower: lastLowerBand,
-                    },
-                    // The prompt will simulate the rest based on this data
-                };
+                const promptText = `Analyze potential BUY for ${ticker}. Current Price: ${lastPrice.toFixed(2)}, RSI: ${lastRsi.toFixed(2)}. Price is below lower Bollinger Band.`;
                 
                 try {
-                  const {output: aiDecision} = await tradeAnalysisPrompt(context);
+                  const result = await tradeAnalysisPrompt(promptText);
+                  const toolCalls = result.toolRequests;
 
-                  if (Array.isArray(aiDecision) && aiDecision.some(d => d && d.toolRequest)) {
-                      const buyRequest = aiDecision.find(d => d?.toolRequest?.name === 'sendTelegramMessage' && d?.toolRequest?.input?.text?.includes('BUY'));
+                  if (Array.isArray(toolCalls) && toolCalls.length > 0) {
+                       const buyRequest = toolCalls.find(call => call.tool.name === 'sendTelegramMessage' && call.input.text?.includes('BUY'));
                       
                       if (buyRequest) {
                           logOutput += `[${ticker}] AI Agent CONFIRMED a BUY. Executing simulated trade.\n`;
-                          const tradeSize = liveCapital * 0.1; // Allocate 10% of capital
-                          if (liveCapital > tradeSize) {
+                          const tradeSize = liveCapital * 0.1; 
+                          if (liveCapital >= tradeSize) {
                               liveCapital -= tradeSize;
                               const quantity = tradeSize / lastPrice;
-                              livePositions[ticker] = { qty: quantity, entryPrice: lastPrice };
+                              livePositions[ticker] = { qty: quantity, entryPrice: lastPrice, timestamp: new Date().toISOString() };
                               logOutput += `[${ticker}] SIMULATED BUY: ${quantity.toFixed(4)} units @ $${lastPrice.toFixed(2)}. Capital left: $${liveCapital.toFixed(2)}\n`;
+
+                              // Now execute the tools the AI requested
+                              for (const toolCall of toolCalls) {
+                                  let toolResult: any;
+                                  if (toolCall.tool.name === 'generateChart') {
+                                    toolResult = await generateChart({
+                                        ticker,
+                                        data,
+                                        tradeAction: { type: 'buy', price: lastPrice, time: livePositions[ticker].timestamp }
+                                    });
+                                  } else if (toolCall.tool.name === 'sendTelegramPhoto' && toolCall.input.photoUrl) {
+                                     // The AI doesn't know the URL yet, so we can't call it directly.
+                                     // This part of the logic needs to be handled sequentially.
+                                     // Let's assume the chart was the previous step.
+                                  } else {
+                                     toolResult = await ai.runTool(toolCall);
+                                  }
+                                  logOutput += `[${ticker}] AI Tool '${toolCall.tool.name}' executed.\n`;
+                              }
+                              // A bit of a hack: after other tools, generate and send the chart
+                              const chartUrl = await generateChart({ticker, data, tradeAction: {type: 'buy', price: lastPrice, time: livePositions[ticker].timestamp}});
+                              await sendTelegramPhoto({photoUrl: chartUrl, caption: `<b>BUY SIGNAL: ${ticker}</b>\nPrice: $${lastPrice.toFixed(2)}`});
+
+
                           } else {
                               logOutput += `[${ticker}] Insufficient capital to execute trade.\n`;
                           }
@@ -476,9 +473,8 @@ const tradingBotFlow = ai.defineFlow(
 
                 } catch (e: any) {
                     const errorMsg = `[${ticker}] Error during AI analysis: ${e.message}\n`;
-                    console.error(errorMsg);
+                    console.error(errorMsg, e.stack);
                     logOutput += errorMsg;
-                    // Also send error to telegram for remote monitoring
                     await sendTelegramMessage({text: `<b>⚠️ AI Error on ${ticker}</b>\n<pre>${e.message}</pre>`});
                 }
             }
@@ -488,7 +484,6 @@ const tradingBotFlow = ai.defineFlow(
                 const pnl = (lastPrice - position.entryPrice) * position.qty;
                 const pnlPercent = ((lastPrice / position.entryPrice) - 1) * 100;
   
-                // Exit if 5% profit or 2.5% loss
                 if (pnlPercent > 5 || pnlPercent < -2.5) {
                   const exitType = pnlPercent > 5 ? 'PROFIT' : 'STOP-LOSS';
                   logOutput += `[${ticker}] SIMULATED SELL (${exitType}): ${position.qty.toFixed(4)} units @ $${lastPrice.toFixed(2)}. PnL: $${pnl.toFixed(2)}\n`;
@@ -502,7 +497,6 @@ const tradingBotFlow = ai.defineFlow(
              }
         }
 
-        // Periodic report
         if (Date.now() - lastReportTime > REPORT_INTERVAL * 1000) {
             const report = `<b>📣 Cycle Report.</b>\nSimulated Capital: <b>$${liveCapital.toFixed(2)}</b>\nOpen Positions: ${Object.keys(livePositions).length}`;
             await sendTelegramMessage({text: report});
@@ -510,7 +504,6 @@ const tradingBotFlow = ai.defineFlow(
             lastReportTime = Date.now();
         }
 
-        // Wait a bit before the next loop to avoid hitting API rate limits
         await new Promise(resolve => setTimeout(resolve, 5000));
     }
 
@@ -528,5 +521,3 @@ const tradingBotFlow = ai.defineFlow(
 export async function runTradingBot(input: BotInput): Promise<BotOutput> {
   return tradingBotFlow(input);
 }
-
-    

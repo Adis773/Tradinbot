@@ -237,5 +237,3 @@ export function BotControlPanel() {
     </div>
   );
 }
-
-    
