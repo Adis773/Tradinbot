@@ -423,6 +423,10 @@ const tradingBotFlow = ai.defineFlow(
                 
                 try {
                   const result = await tradeAnalysisPrompt(promptText);
+                  if (!result || !result.toolRequests) {
+                    throw new Error("AI agent did not return a valid response.");
+                  }
+
                   const toolCalls = result.toolRequests;
 
                   if (Array.isArray(toolCalls) && toolCalls.length > 0) {
@@ -438,33 +442,32 @@ const tradingBotFlow = ai.defineFlow(
                               logOutput += `[${ticker}] SIMULATED BUY: ${quantity.toFixed(4)} units @ $${lastPrice.toFixed(2)}. Capital left: $${liveCapital.toFixed(2)}\n`;
 
                               // Now execute the tools the AI requested
+                              let chartUrl = '';
                               for (const toolCall of toolCalls) {
-                                  let toolResult: any;
                                   if (toolCall.tool.name === 'generateChart') {
-                                    toolResult = await generateChart({
+                                    chartUrl = await generateChart({
                                         ticker,
                                         data,
                                         tradeAction: { type: 'buy', price: lastPrice, time: livePositions[ticker].timestamp }
                                     });
-                                  } else if (toolCall.tool.name === 'sendTelegramPhoto' && toolCall.input.photoUrl) {
-                                     // The AI doesn't know the URL yet, so we can't call it directly.
-                                     // This part of the logic needs to be handled sequentially.
-                                     // Let's assume the chart was the previous step.
+                                    logOutput += `[${ticker}] AI Tool 'generateChart' executed.\n`;
+                                  } else if (toolCall.tool.name === 'sendTelegramPhoto') {
+                                    if(chartUrl){
+                                        await sendTelegramPhoto({photoUrl: chartUrl, caption: toolCall.input.caption || `<b>BUY SIGNAL: ${ticker}</b>\nPrice: $${lastPrice.toFixed(2)}`});
+                                        logOutput += `[${ticker}] AI Tool 'sendTelegramPhoto' executed.\n`;
+                                    }
                                   } else {
-                                     toolResult = await ai.runTool(toolCall);
+                                     await ai.runTool(toolCall);
+                                     logOutput += `[${ticker}] AI Tool '${toolCall.tool.name}' executed.\n`;
                                   }
-                                  logOutput += `[${ticker}] AI Tool '${toolCall.tool.name}' executed.\n`;
                               }
-                              // A bit of a hack: after other tools, generate and send the chart
-                              const chartUrl = await generateChart({ticker, data, tradeAction: {type: 'buy', price: lastPrice, time: livePositions[ticker].timestamp}});
-                              await sendTelegramPhoto({photoUrl: chartUrl, caption: `<b>BUY SIGNAL: ${ticker}</b>\nPrice: $${lastPrice.toFixed(2)}`});
-
-
                           } else {
                               logOutput += `[${ticker}] Insufficient capital to execute trade.\n`;
                           }
                       } else {
                          logOutput += `[${ticker}] AI Agent REJECTED the trade based on advanced analysis.\n`;
+                         const holdMessage = toolCalls.find(call => call.tool.name === 'sendTelegramMessage');
+                         if(holdMessage) await ai.runTool(holdMessage);
                       }
 
                   } else {
@@ -521,3 +524,5 @@ const tradingBotFlow = ai.defineFlow(
 export async function runTradingBot(input: BotInput): Promise<BotOutput> {
   return tradingBotFlow(input);
 }
+
+    
