@@ -54,6 +54,7 @@ export function PythonExecutor() {
             setDetectedLibraries(result.libraries);
             setLogs(prev => [...prev, '[System] AI analysis complete. Required libraries detected.']);
             setLogs(prev => [...prev, '[System] Simulating bot execution...']);
+            setIsRunning(true);
 
             let logIndex = 0;
             botIntervalRef.current = setInterval(() => {
@@ -84,7 +85,6 @@ export function PythonExecutor() {
     if (isRunning) {
         stopBot();
     } else {
-        setIsRunning(true);
         startBot();
     }
   };
@@ -118,6 +118,15 @@ export function PythonExecutor() {
         }
     }
   }, [logs]);
+
+  useEffect(() => {
+    // Cleanup interval on component unmount
+    return () => {
+      if (botIntervalRef.current) {
+        clearInterval(botIntervalRef.current);
+      }
+    };
+  }, []);
 
 
   return (
@@ -224,5 +233,3 @@ export function PythonExecutor() {
     </div>
   );
 }
-
-    

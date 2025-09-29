@@ -93,6 +93,14 @@ LAST_RISK_CHECK = time.time()
 
 # --------------------------------------------------------
 
+def is_market_open_nyse():
+    """Placeholder function to check if the market is open."""
+    return True
+
+def append_history_csv(trade_data):
+    """Placeholder for CSV writing."""
+    pass
+
 # ---------------- HELPERS ----------------
 
 def send_message(text):
@@ -345,7 +353,7 @@ def generate_performance_report(equity_now):
       f"Общее кол-во сделок: {total_trades}\\n"
       f"—\\n"
       f"**Процент побед (Win Rate):** {win_rate:.1f}%\\n"
-      f"**Профит-фактор (PF):** {profit_factor:.2f} (чем выше, тем лучше)\\n"
+      f"**Профит-фактор (PF):** {profit_factor:.2f}\\n"
       f"**Макс. просадка (MDD):** \${mdd:.2f}\\n"
       f"**Соотношение Риск/Прибыль:** {total_gross_profit/len(wins) / (total_gross_loss/len(losses) + 1e-12):.2f}\\n"
       f"—\\n"
@@ -432,7 +440,7 @@ def live_loop():
                         
                       trade_data = {"time": datetime.utcnow().isoformat(), "ticker": t, "type": exit_type, "price": eff_price, "qty": sell_qty, "proceeds": net - (sell_qty / pos["qty"] * (pos.get("commission", 0))), "commission": commission, "sl": pos["sl"], "tp": pos["tp"]}
                       LIVE_TRADES_HISTORY.append(trade_data)
-                      # append_history_csv(trade_data)
+                      append_history_csv(trade_data)
 
                       if is_full_exit:
                           send_message(f"<b>🔻 LIVE {exit_type}</b> {t} @ {eff_price:.4f} PnL=<b>\${net - (sell_qty * entry_price):.2f}</b>. Capital: \${LIVE_CAPITAL:.2f}")
@@ -452,8 +460,8 @@ def live_loop():
               df_daily = daily_data_cache.get(t)
                 
               # Пропускаем акции вне торговых часов, кроме крипты/индексов
-              # if not is_market_open_nyse() and t in ["AAPL", "MSFT", "GOOGL", "AMZN", "TSLA", "NVDA", "JPM", "V", "PG", "NFLX", "JNJ", "WMT", "DIS", "KO", "PFE", "BAC", "XOM", "CVX", "COST", "CRM"]:
-              #     continue
+              if not is_market_open_nyse() and t in ["AAPL", "MSFT", "GOOGL", "AMZN", "TSLA", "NVDA", "JPM", "V", "PG", "NFLX", "JNJ", "WMT", "DIS", "KO", "PFE", "BAC", "XOM", "CVX", "COST", "CRM"]:
+                  continue
 
               pos = LIVE_POSITIONS.get(t, {})
               if time.time() - pos.get("last_trade_time", 0) < TRADE_COOLDOWN: continue
