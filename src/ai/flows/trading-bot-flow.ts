@@ -21,6 +21,7 @@ const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID || "7927908907";
 
 const START_CAPITAL = 10000.0;
 const TRADE_COOLDOWN = 60; // seconds
+const REPORT_INTERVAL = 60; // seconds
 
 const TICKER_SETTINGS: {[key: string]: any} = {
   default: {
@@ -365,57 +366,82 @@ const tradingBotFlow = ai.defineFlow(
 
     let liveCapital = START_CAPITAL;
     let livePositions: {[key: string]: any} = {};
+    let lastReportTime = Date.now();
 
-    for (const ticker of tickers) {
-        const data = await getStockData({ticker, interval: '15m', period: '5d'});
-        if (!data || data.length < 20) continue;
+    // Main analysis loop - runs for a limited time on serverless
+    const analysisDuration = 240 * 1000; // 4 minutes
+    const startTime = Date.now();
 
-        const closePrices = data.map((d: any) => d.Close);
-        const lastPrice = closePrices[closePrices.length - 1];
+    while (Date.now() - startTime < analysisDuration) {
+        for (const ticker of tickers) {
+            const data = await getStockData({ticker, interval: '15m', period: '5d'});
+            if (!data || data.length < 20) continue;
 
-        const settings = TICKER_SETTINGS[ticker] || TICKER_SETTINGS['default'];
-        const rsi = compute_rsi(closePrices, settings.RSI);
-        const {upper, lower} = compute_bollinger(closePrices, settings.BB_WND);
-        
-        const context = `
-        Analyze the following high-potential asset for a Mean Reversion opportunity based on your core philosophy.
+            const closePrices = data.map((d: any) => d.Close);
+            const lastPrice = closePrices[closePrices.length - 1];
 
-        Asset: ${ticker}
-        Current Price: ${lastPrice.toFixed(4)}
-        Capital: ${liveCapital.toFixed(2)}
-        Current Position: ${JSON.stringify(livePositions[ticker] || 'None')}
-        
-        Key Technical Indicators:
-        - RSI(${settings.RSI}): ${rsi[rsi.length - 1].toFixed(2)}
-        - Bollinger Bands(${settings.BB_WND}): Upper=${upper[upper.length - 1].toFixed(4)}, Lower=${lower[lower.length - 1].toFixed(4)}
-        
-        Provide your decision (BUY, SELL, or HOLD) and reasoning. If a trade is warranted, call the required tools.
-        `;
+            const settings = TICKER_SETTINGS[ticker] || TICKER_SETTINGS['default'];
+            const rsi = compute_rsi(closePrices, settings.RSI);
+            const {upper, lower} = compute_bollinger(closePrices, settings.BB_WND);
+            
+            const context = `
+            Analyze the following high-potential asset for a Mean Reversion opportunity based on your core philosophy.
 
-        logOutput += `[${ticker}] Analyzing...\n${context}\n`;
-        
-        // Let the AI agent make the decision
-        const {output: aiDecision} = await tradeAnalysisPrompt({prompt: context});
+            Asset: ${ticker}
+            Current Price: ${lastPrice.toFixed(4)}
+            Capital: ${liveCapital.toFixed(2)}
+            Current Position: ${JSON.stringify(livePositions[ticker] || 'None')}
+            
+            Key Technical Indicators:
+            - RSI(${settings.RSI}): ${rsi[rsi.length - 1].toFixed(2)}
+            - Bollinger Bands(${settings.BB_WND}): Upper=${upper[upper.length - 1].toFixed(4)}, Lower=${lower[lower.length - 1].toFixed(4)}
+            
+            Provide your decision (BUY, SELL, or HOLD) and reasoning. If a trade is warranted, call the required tools.
+            `;
 
-        // Here we would process the tool calls returned by `aiDecision` to update state.
-        // This part is complex as it requires a loop to handle multiple tool calls and state updates.
-        // For now, we log the AI's intended actions.
-        if (Array.isArray(aiDecision) && aiDecision.some(d => d.toolRequest)) {
-            logOutput += `[${ticker}] AI decided to take action. See Telegram for details.\n`;
-            for(const part of aiDecision) {
-                if(part.toolRequest) {
-                    console.log('Tool call requested:', part.toolRequest);
-                    // In a real app, you'd execute the tool and feed the result back to the AI.
-                }
+            logOutput += `[${ticker}] Analyzing...\n${context}\n`;
+            
+            try {
+              const {output: aiDecision} = await tradeAnalysisPrompt({prompt: context});
+
+              // Check if aiDecision and its content are valid
+              if (Array.isArray(aiDecision) && aiDecision.some(d => d && d.toolRequest)) {
+                  logOutput += `[${ticker}] AI decided to take action. See Telegram for details.\n`;
+                  for(const part of aiDecision) {
+                      if(part && part.toolRequest) {
+                          console.log('Tool call requested:', part.toolRequest);
+                          // In a real app, you'd execute the tool and feed the result back to the AI.
+                          // For now, we are just logging the request.
+                          // The 'sendTelegramMessage' tool defined above will be called by the Genkit framework.
+                      }
+                  }
+              } else {
+                  logOutput += `[${ticker}] AI decided to HOLD.\n`;
+              }
+
+            } catch (e: any) {
+                const errorMsg = `[${ticker}] Error during AI analysis: ${e.message}\n`;
+                console.error(errorMsg);
+                logOutput += errorMsg;
             }
-        } else {
-            logOutput += `[${ticker}] AI decided to HOLD.\n`;
         }
+
+        // Periodic report
+        if (Date.now() - lastReportTime > REPORT_INTERVAL * 1000) {
+            const report = `<b>📣 Cycle Report.</b> Capital (simulated): <b>$${liveCapital.toFixed(2)}</b>`;
+            await sendTelegramMessage({text: report});
+            logOutput += `${report}\n`;
+            lastReportTime = Date.now();
+        }
+
+        // Wait for a bit before the next full loop
+        await new Promise(resolve => setTimeout(resolve, 5000));
     }
 
-    const report = `<b>📣 Cycle Complete.</b> Final Capital (simulated): <b>$${liveCapital.toFixed(2)}</b>`;
-    await sendTelegramMessage({text: report});
-    logOutput += `${report}\n`;
+
+    const finalReport = `<b>🏁 Bot cycle complete.</b> Final Capital (simulated): <b>$${liveCapital.toFixed(2)}</b>`;
+    await sendTelegramMessage({text: finalReport});
+    logOutput += `${finalReport}\n`;
 
     return {
       log: logOutput,

@@ -1,9 +1,9 @@
-import { PythonExecutor } from "@/components/python-executor";
+import { BotControlPanel } from "@/components/bot-control-panel";
 
 export default function Home() {
   return (
     <main>
-      <PythonExecutor />
+      <BotControlPanel />
     </main>
   );
 }

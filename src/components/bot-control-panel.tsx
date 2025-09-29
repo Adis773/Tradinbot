@@ -9,20 +9,34 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Play, Download, Terminal, Loader, Bot, Trash2 } from "lucide-react";
+import { Play, Download, Terminal, Loader, Bot, Trash2, Power, Zap } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { runTradingBotAction } from "@/app/actions";
+import { Badge } from "./ui/badge";
 
-export function PythonExecutor() {
+export function BotControlPanel() {
   const [isExecuting, setIsExecuting] = useState(false);
   const [logs, setLogs] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
+  const [elapsedTime, setElapsedTime] = useState(0);
+
+  useEffect(() => {
+    let timer: NodeJS.Timeout;
+    if (isExecuting) {
+      setElapsedTime(0);
+      timer = setInterval(() => {
+        setElapsedTime(prev => prev + 1);
+      }, 1000);
+    }
+    return () => clearInterval(timer);
+  }, [isExecuting]);
+
 
   const startBot = async () => {
     setIsExecuting(true);
     setError(null);
-    setLogs([`[System] Starting trading bot... This may take a few minutes.`]);
+    setLogs([`[System] Initializing AlphaBot v8 Quantum... This may take up to 5 minutes.`]);
 
     try {
         const result = await runTradingBotAction();
@@ -32,7 +46,7 @@ export function PythonExecutor() {
             setLogs(prev => [...prev, `[Error] ${result.error}`]);
         } else {
             const newLogs = result.log.split('\n').filter(line => line.trim() !== '');
-            setLogs(prev => [...prev, ...newLogs]);
+            setLogs(prev => [...prev, ...newLogs, '[System] Bot has completed its execution cycle.']);
         }
     } catch (e: any) {
         const errText = `Failed to run bot: ${e.message}`;
@@ -56,9 +70,9 @@ export function PythonExecutor() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "bot_log.txt";
+    a.download = "alphabot_log.txt";
     document.body.appendChild(a);
-    a.click();
+a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
   };
@@ -72,46 +86,65 @@ export function PythonExecutor() {
     }
   }, [logs]);
 
+  const formatTime = (seconds: number) => {
+    const mins = Math.floor(seconds / 60).toString().padStart(2, '0');
+    const secs = (seconds % 60).toString().padStart(2, '0');
+    return `${mins}:${secs}`;
+  }
+
   return (
     <div className="flex flex-col min-h-screen bg-gray-900 text-white font-body">
-      <header className="flex items-center gap-3 px-4 sm:px-6 py-4 border-b border-gray-700">
-        <Bot className="h-8 w-8 text-primary" />
-        <h1 className="text-2xl font-semibold text-gray-100">AlphaBot v7 Control</h1>
+      <header className="flex items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-gray-700/50 shadow-lg">
+        <div className="flex items-center gap-3">
+          <Bot className="h-8 w-8 text-primary" />
+          <h1 className="text-2xl font-semibold text-gray-100">AlphaBot v8 Quantum</h1>
+        </div>
+        <div className="flex items-center gap-4">
+            <Badge variant={isExecuting ? "default" : "secondary"} className="h-8 text-sm gap-2 border-none">
+                {isExecuting ? <Zap className="h-4 w-4 text-green-400 animate-pulse" /> : <Power className="h-4 w-4 text-red-500" />}
+                {isExecuting ? 'ACTIVE' : 'OFFLINE'}
+            </Badge>
+            {isExecuting && (
+                 <div className="font-mono text-lg text-gray-300 bg-gray-800/50 px-3 py-1 rounded-md">
+                    {formatTime(elapsedTime)}
+                </div>
+            )}
+        </div>
       </header>
       <main className="flex-1 flex flex-col gap-6 p-4 sm:p-6">
-        <Card className="shadow-lg bg-gray-800 border-gray-700">
+        <Card className="shadow-lg bg-gray-800/50 border-gray-700/50">
           <CardHeader>
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center">
               <div className="mb-4 sm:mb-0">
-                <CardTitle className="text-white">Trading Bot Control</CardTitle>
+                <CardTitle className="text-white">Control Panel</CardTitle>
                 <CardDescription className="text-gray-400">
-                  Run the full analysis cycle for all top assets.
+                  Launch the autonomous market analysis cycle.
                 </CardDescription>
               </div>
               <div className="flex items-center gap-4">
-                 <Button onClick={startBot} size="lg" className="bg-primary hover:bg-primary/90 text-primary-foreground w-48 self-end" disabled={isExecuting}>
+                 <Button onClick={startBot} size="lg" className="bg-primary hover:bg-primary/90 text-primary-foreground w-64 h-14 text-lg self-end shadow-lg shadow-primary/20" disabled={isExecuting}>
                   {isExecuting ? (
-                    <Loader className="mr-2 h-5 w-5 animate-spin" />
+                    <Loader className="mr-2 h-6 w-6 animate-spin" />
                   ) : (
-                    <Play className="mr-2 h-5 w-5" />
+                    <Play className="mr-2 h-6 w-6" />
                   )}
-                  {isExecuting ? "Running..." : "Start Bot"}
+                  {isExecuting ? "Cycle in Progress..." : "Launch Analysis Cycle"}
                 </Button>
               </div>
             </div>
           </CardHeader>
         </Card>
 
-        <Card className="flex-1 flex flex-col shadow-lg bg-black border-gray-700">
+        <Card className="flex-1 flex flex-col shadow-lg bg-black/50 border-gray-700/50">
           <CardHeader>
             <div className="flex justify-between items-start">
               <div>
                 <CardTitle className="text-white flex items-center gap-2">
                   <Terminal />
-                  Bot Logs
+                  Execution Log
                 </CardTitle>
                 <CardDescription className="text-gray-400 mt-1">
-                  Live output from the trading bot analysis cycle.
+                  Live data stream from the bot's analysis engine.
                 </CardDescription>
               </div>
               <div className="flex gap-2">
@@ -144,13 +177,13 @@ export function PythonExecutor() {
                 {logs.length > 0 ? (
                   logs.map((log, index) => (
                     <div key={index} className="flex items-start">
-                        <span className="text-gray-500 mr-4 select-none">{String(index + 1).padStart(3, ' ')}</span>
+                        <span className="text-gray-600 mr-4 select-none">{String(index + 1).padStart(3, ' ')}</span>
                         <span className="flex-1" dangerouslySetInnerHTML={{ __html: log.replace(/\\n/g, '<br />') }} />
                     </div>
                   ))
                 ) : (
                   <div className="flex items-center justify-center h-full text-gray-500">
-                    <p>Press "Start Bot" to begin the analysis cycle.</p>
+                    <p>Awaiting launch command to begin analysis cycle.</p>
                   </div>
                 )}
               </div>
