@@ -347,7 +347,6 @@ function compute_bollinger(
   return {upper, lower, sma, band_width};
 }
 
-// AI-powered analysis prompt
 const tradeAnalysisPrompt = ai.definePrompt({
   name: 'tradeAnalysisPrompt',
   tools: [sendTelegramMessage, sendTelegramPhoto, generateChart],
@@ -393,7 +392,7 @@ const tradingBotFlow = ai.defineFlow(
     await sendTelegramMessage({text: `<b>🤖 AlphaBot v8 Quantum Started.</b>\nInitial Simulated Capital: <b>$${startCapital.toFixed(2)}</b>\nAnalyzing market for >100x opportunities...`});
     logOutput += `[System] Bot started with $${startCapital.toFixed(2)}. Fetching dynamic top-tier asset list.\n`;
     
-    const tickers = await getTopAssets({count: 30});
+    const tickers = await getTopAssets({count: 10}); // Reduced for faster cycles
     logOutput += `[System] Analyzing ${tickers.length} top assets: ${tickers.join(', ')}\n`;
 
     let liveCapital = startCapital;
@@ -419,33 +418,48 @@ const tradingBotFlow = ai.defineFlow(
             const rsi = compute_rsi(closePrices, settings.RSI);
             const {upper, lower} = compute_bollinger(closePrices, settings.BB_WND);
             
-            const context = `
-            Analyze the following high-potential asset for a Mean Reversion opportunity based on your core philosophy.
-
-            Asset: ${ticker}
-            Current Price: ${lastPrice.toFixed(4)}
-            Simulated Capital: ${liveCapital.toFixed(2)}
-            Current Simulated Position: ${JSON.stringify(livePositions[ticker] || 'None')}
-            
-            Key Technical Indicators:
-            - RSI(${settings.RSI}): ${rsi[rsi.length - 1].toFixed(2)}
-            - Bollinger Bands(${settings.BB_WND}): Upper=${upper[upper.length - 1].toFixed(4)}, Lower=${lower[lower.length - 1].toFixed(4)}
-            - Recent Data for Charting: ${JSON.stringify(data.slice(-5))}
-            
-            Provide your decision (BUY, SELL, or HOLD) and reasoning. If a trade is warranted, call the required tools. For a BUY, you must generate and send the chart.
-            `;
+            const context = {
+                ticker,
+                lastPrice,
+                liveCapital,
+                currentPosition: livePositions[ticker] || 'None',
+                rsi: rsi[rsi.length - 1],
+                bollingerBands: {
+                    upper: upper[upper.length-1],
+                    lower: lower[lower.length-1],
+                },
+                recentData: data.slice(-5), // for charting context
+            };
 
             logOutput += `[${ticker}] Analyzing...\n`;
             
             try {
-              // Note: The prompt is passed in the `prompt` field, not as the top-level argument.
-              const {output: aiDecision} = await tradeAnalysisPrompt({prompt: context});
+              const {output: aiDecision} = await tradeAnalysisPrompt(context);
 
               // Check if aiDecision is valid and contains tool requests
               if (Array.isArray(aiDecision) && aiDecision.some(d => d && d.toolRequest)) {
                   logOutput += `[${ticker}] AI decided to take action. See Telegram for details.\n`;
                   // The Genkit framework handles the tool execution automatically.
                   // We just log that an action was requested.
+
+                  // Simulate a trade for capital change
+                  const buyRequest = aiDecision.find(d => d?.toolRequest?.name === 'sendTelegramMessage' && d?.toolRequest?.input?.text?.includes('BUY'));
+                  if (buyRequest) {
+                      const tradeSize = liveCapital * 0.1; // Simple 10% allocation
+                      liveCapital -= tradeSize;
+                      livePositions[ticker] = { qty: tradeSize / lastPrice, entryPrice: lastPrice };
+                      logOutput += `[${ticker}] SIMULATED BUY: Spent $${tradeSize.toFixed(2)}. New capital: $${liveCapital.toFixed(2)}\n`;
+                  }
+                  
+                  const sellRequest = aiDecision.find(d => d?.toolRequest?.name === 'sendTelegramMessage' && d?.toolRequest?.input?.text?.includes('SELL'));
+                  if (sellRequest && livePositions[ticker]) {
+                      const position = livePositions[ticker];
+                      const pnl = (lastPrice - position.entryPrice) * position.qty;
+                      liveCapital += (position.qty * lastPrice);
+                       logOutput += `[${ticker}] SIMULATED SELL: PnL: $${pnl.toFixed(2)}. New capital: $${liveCapital.toFixed(2)}\n`;
+                      delete livePositions[ticker];
+                  }
+
               } else {
                   logOutput += `[${ticker}] AI decided to HOLD.\n`;
               }
