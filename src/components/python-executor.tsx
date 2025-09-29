@@ -9,7 +9,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Play, StopCircle, Trash2, Download, Terminal } from "lucide-react";
+import { Play, StopCircle, Trash2, Download, Terminal, Loader } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { PythonIcon } from "@/components/icons";
@@ -20,7 +20,6 @@ export function PythonExecutor() {
   const [isRunning, setIsRunning] = useState(false);
   const [isExecuting, setIsExecuting] = useState(false);
   const [logs, setLogs] = useState<string[]>([]);
-  const [output, setOutput] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [detectedLibraries, setDetectedLibraries] = useState<string[]>([]);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
@@ -46,9 +45,11 @@ export function PythonExecutor() {
     
     try {
         const result = await runPythonCode({ code: smartBotScript });
+        setIsExecuting(false);
         if(result.error) {
             setError(result.error);
             setLogs(prev => [...prev, `[Error] ${result.error}`]);
+            setIsRunning(false);
         } else {
             setDetectedLibraries(result.libraries);
             setLogs(prev => [...prev, '[System] AI analysis complete. Required libraries detected.']);
@@ -59,13 +60,12 @@ export function PythonExecutor() {
                 setLogs(prev => [...prev, `[Bot] ${BOT_SCRIPT_LOGS[logIndex]}`]);
                 logIndex = (logIndex + 1) % BOT_SCRIPT_LOGS.length; // Loop logs
             }, 3000); // Simulate logs every 3 seconds
-
         }
     } catch (e: any) {
+        setIsExecuting(false);
         setError("Failed to run script.");
         setLogs(prev => [...prev, `[Error] Failed to run script: ${e.message}`]);
-    } finally {
-        setIsExecuting(false);
+        setIsRunning(false);
     }
   };
 
@@ -74,15 +74,14 @@ export function PythonExecutor() {
         clearInterval(botIntervalRef.current);
         botIntervalRef.current = null;
     }
-    if (logs.length > 1) { // Only add stop message if it was running
+    if (logs.length > 1 && isRunning) { // Only add stop message if it was running
         setLogs(prev => [...prev, '[System] Bot process stopped.']);
     }
-    setIsExecuting(false);
+    setIsRunning(false);
   }
 
   const handleToggleBot = () => {
     if (isRunning) {
-        setIsRunning(false);
         stopBot();
     } else {
         setIsRunning(true);
@@ -92,7 +91,6 @@ export function PythonExecutor() {
 
   const handleClearLogs = () => {
     setLogs([]);
-    setOutput('');
     setError(null);
   };
 
@@ -142,13 +140,15 @@ export function PythonExecutor() {
                 <Badge variant={isRunning ? 'default' : 'destructive'} className={isRunning ? 'bg-green-600' : 'bg-red-600'}>
                   {isRunning ? 'RUNNING' : 'STOPPED'}
                 </Badge>
-                <Button onClick={handleToggleBot} size="lg" className="bg-primary hover:bg-primary/90 text-primary-foreground" disabled={isExecuting && !isRunning}>
-                  {isRunning ? (
+                <Button onClick={handleToggleBot} size="lg" className="bg-primary hover:bg-primary/90 text-primary-foreground w-36" disabled={isExecuting}>
+                  {isExecuting ? (
+                    <Loader className="mr-2 h-5 w-5 animate-spin" />
+                  ) : isRunning ? (
                     <StopCircle className="mr-2 h-5 w-5" />
                   ) : (
                     <Play className="mr-2 h-5 w-5" />
                   )}
-                  {isRunning ? "Stop Bot" : "Start Bot"}
+                  {isExecuting ? "Starting..." : isRunning ? "Stop Bot" : "Start Bot"}
                 </Button>
               </div>
             </div>
@@ -224,3 +224,5 @@ export function PythonExecutor() {
     </div>
   );
 }
+
+    
