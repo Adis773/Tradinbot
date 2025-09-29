@@ -1,35 +1,28 @@
 "use server";
 
-import { z } from "zod";
-import { runTradingBot } from "@/ai/flows/trading-bot-flow";
-
+import { suggestMissingLibraries } from "@/ai/flows/suggest-missing-libraries";
 
 export async function runPythonCode(input: { code: string }) {
-  // This function will now call the real (translated) bot logic.
-  // The 'code' input is no longer directly used, but kept for compatibility
-  // with the frontend component for now.
-
   const startTime = Date.now();
 
   try {
-    // We will expand the input and output types as we build the flow.
-    const result = await runTradingBot({});
+    const result = await suggestMissingLibraries({ code: input.code });
     const endTime = Date.now();
     const executionTime = (endTime - startTime) / 1000;
 
     return {
-      libraries: [], // This is now handled within the TypeScript flow.
-      output: result.log,
+      libraries: result.missingLibraries,
+      output: `[AI Analysis Complete]\n\nThe following libraries were detected in the script: \n- ${result.missingLibraries.join('\n- ')}`,
       error: null,
       executionTime: parseFloat(executionTime.toFixed(2)),
     };
-  } catch (e) {
+  } catch (e: any) {
     const endTime = Date.now();
     const executionTime = (endTime - startTime) / 1000;
     return {
       libraries: [],
       output: "",
-      error: "An error occurred while running the trading bot flow.",
+      error: `An error occurred during AI analysis: ${e.message}`,
       executionTime: parseFloat(executionTime.toFixed(2)),
     };
   }

@@ -17,65 +17,40 @@ import { runPythonCode } from "@/app/actions";
 import { smartBotScript } from "@/lib/smart-bot-script";
 
 export function PythonExecutor() {
-  const [isRunning, setIsRunning] = useState(false);
   const [isExecuting, setIsExecuting] = useState(false);
   const [logs, setLogs] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [detectedLibraries, setDetectedLibraries] = useState<string[]>([]);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
-  
-  // We will use an AbortController to allow stopping the bot
-  const executionController = useRef<AbortController | null>(null);
 
-
-  const startBot = async () => {
+  const startAnalysis = async () => {
     setIsExecuting(true);
     setError(null);
-    setLogs(['[System] Starting bot...']);
-    
-    executionController.current = new AbortController();
+    setDetectedLibraries([]);
+    setLogs(['[System] Analyzing Python script with AI...']);
 
     try {
         const result = await runPythonCode({ code: smartBotScript });
-        setIsExecuting(false);
         
         if (result.error) {
             setError(result.error);
             setLogs(prev => [...prev, `[Error] ${result.error}`]);
-            setIsRunning(false);
         } else {
             setLogs(prev => [...prev, result.output]);
-            // In a real scenario, we would stream logs.
-            // For now, we just show the initial output.
-            setIsRunning(true);
+            setDetectedLibraries(result.libraries);
         }
     } catch (e: any) {
+        setError("Failed to run script analysis.");
+        setLogs(prev => [...prev, `[Error] Failed to run script analysis: ${e.message}`]);
+    } finally {
         setIsExecuting(false);
-        setError("Failed to run script.");
-        setLogs(prev => [...prev, `[Error] Failed to run script: ${e.message}`]);
-        setIsRunning(false);
-    }
-  };
-
-  const stopBot = () => {
-    if (executionController.current) {
-        executionController.current.abort();
-    }
-    setIsRunning(false);
-    setLogs(prev => [...prev, '[System] Bot process stopped by user.']);
-  }
-
-  const handleToggleBot = () => {
-    if (isRunning || isExecuting) {
-        stopBot();
-    } else {
-        startBot();
     }
   };
 
   const handleClearLogs = () => {
     setLogs([]);
     setError(null);
+    setDetectedLibraries([]);
   };
 
   const handleDownloadLog = () => {
@@ -86,9 +61,9 @@ export function PythonExecutor() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "trading_bot_log.txt";
+    a.download = "analysis_log.txt";
     document.body.appendChild(a);
-a.click();
+    a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
   };
@@ -103,16 +78,6 @@ a.click();
     }
   }, [logs]);
 
-  useEffect(() => {
-    // Cleanup on unmount
-    return () => {
-      if (executionController.current) {
-        executionController.current.abort();
-      }
-    };
-  }, []);
-
-
   return (
     <div className="flex flex-col min-h-screen bg-gray-900 text-white font-body">
       <header className="flex items-center gap-3 px-4 sm:px-6 py-4 border-b border-gray-700">
@@ -124,24 +89,19 @@ a.click();
           <CardHeader>
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center">
               <div className="mb-4 sm:mb-0">
-                <CardTitle className="text-white">Bot Control</CardTitle>
+                <CardTitle className="text-white">AI Code Analysis</CardTitle>
                 <CardDescription className="text-gray-400">
-                  Start or stop the live paper-trading bot.
+                  Analyze the Python script to detect required libraries.
                 </CardDescription>
               </div>
               <div className="flex items-center gap-2">
-                <Badge variant={isRunning ? 'default' : 'destructive'} className={isRunning ? 'bg-green-600' : 'bg-red-600'}>
-                  {isRunning ? 'RUNNING' : 'STOPPED'}
-                </Badge>
-                <Button onClick={handleToggleBot} size="lg" className="bg-primary hover:bg-primary/90 text-primary-foreground w-36">
+                 <Button onClick={startAnalysis} size="lg" className="bg-primary hover:bg-primary/90 text-primary-foreground w-48" disabled={isExecuting}>
                   {isExecuting ? (
                     <Loader className="mr-2 h-5 w-5 animate-spin" />
-                  ) : isRunning ? (
-                    <StopCircle className="mr-2 h-5 w-5" />
                   ) : (
                     <Play className="mr-2 h-5 w-5" />
                   )}
-                  {isExecuting ? "Starting..." : isRunning ? "Stop Bot" : "Start Bot"}
+                  {isExecuting ? "Analyzing..." : "Analyze Script"}
                 </Button>
               </div>
             </div>
@@ -154,10 +114,10 @@ a.click();
               <div>
                 <CardTitle className="text-white flex items-center gap-2">
                   <Terminal />
-                  Execution Logs
+                  Analysis Logs
                 </CardTitle>
                 <CardDescription className="text-gray-400 mt-1">
-                  Real-time output from the bot.
+                  Output from the AI analysis process.
                 </CardDescription>
               </div>
               <div className="flex gap-2">
@@ -201,12 +161,12 @@ a.click();
                   logs.map((log, index) => (
                     <div key={index} className="flex items-start">
                         <span className="text-gray-500 mr-4 select-none">{String(index + 1).padStart(3, ' ')}</span>
-                        <span className="flex-1" dangerouslySetInnerHTML={{ __html: log.replace(/\n/g, '<br />') }} />
+                        <span className="flex-1" dangerouslySetInnerHTML={{ __html: log.replace(/\\n/g, '<br />') }} />
                     </div>
                   ))
                 ) : (
                   <div className="flex items-center justify-center h-full text-gray-500">
-                    <p>Bot is stopped. Press "Start Bot" to begin execution.</p>
+                    <p>Press "Analyze Script" to begin.</p>
                   </div>
                 )}
               </div>
