@@ -1,10 +1,12 @@
+
 // src/ai/flows/trading-bot-flow.ts
 'use server';
 
 /**
  * @fileOverview This file contains the logic for the trading bot,
  * translated from the original Python script into a functional Genkit flow.
- * It includes tools for fetching stock data and sending Telegram messages.
+ * It includes tools for fetching stock data, sending Telegram messages,
+ * getting top market assets, and generating trade charts.
  */
 
 import {ai} from '@/ai/genkit';
@@ -13,36 +15,47 @@ import axios from 'axios';
 
 // ---------------- CONFIG ----------------
 
-const TOKEN = "8416048420:AAEmA1FitnwWyTNfEASOxEJ2swgAEd3dngo";
-const CHAT_ID = "7927908907";
-
-const TICKERS = [
-  "AAPL", "MSFT", "GOOGL", "AMZN", "TSLA", "NVDA", "JPM", "V", "PG", "NFLX",
-  "JNJ", "WMT", "DIS", "KO", "PFE", "BAC", "XOM", "CVX", "COST", "CRM",
-  "BTC-USD", "ETH-USD", "BNB-USD", "SOL-USD", "DOGE-USD",
-  "SPY", "QQQ"
-];
-
-const TICKER_SETTINGS: { [key: string]: any } = {
-  "AAPL": {"RSI": 12, "BB_WND": 20, "ATR_MULT": 2.5, "ATR_TP_MULT": 5.0, "ATR_PERIOD": 14},
-  "TSLA": {"RSI": 14, "BB_WND": 25, "ATR_MULT": 3.0, "ATR_TP_MULT": 6.0, "ATR_PERIOD": 14},
-  "SPY": {"RSI": 14, "BB_WND": 20, "ATR_MULT": 2.5, "ATR_TP_MULT": 4.0, "ATR_PERIOD": 14},
-  "BTC-USD": {"RSI": 10, "BB_WND": 15, "ATR_MULT": 4.0, "ATR_TP_MULT": 8.0, "ATR_PERIOD": 14},
-  "ETH-USD": {"RSI": 12, "BB_WND": 18, "ATR_MULT": 3.5, "ATR_TP_MULT": 7.0, "ATR_PERIOD": 14},
-  ...Object.fromEntries(TICKERS.filter(t => !["AAPL", "TSLA", "BTC-USD", "ETH-USD", "SPY"].includes(t)).map(t => [t, {"RSI": 14, "BB_WND": 20, "ATR_MULT": 2.5, "ATR_TP_MULT": 4.0, "ATR_PERIOD": 14}]))
-};
+// USE ENVIRONMENT VARIABLES FOR SECRETS
+const TELEGRAM_TOKEN = process.env.TELEGRAM_TOKEN || "8416048420:AAEmA1FitnwWyTNfEASOxEJ2swgAEd3dngo";
+const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID || "7927908907";
 
 const START_CAPITAL = 10000.0;
 const TRADE_COOLDOWN = 60; // seconds
+
+const TICKER_SETTINGS: {[key: string]: any} = {
+  default: {
+    RSI: 14,
+    BB_WND: 20,
+    ATR_MULT: 2.5,
+    ATR_TP_MULT: 5.0,
+    ATR_PERIOD: 14,
+  },
+  "BTC-USD": {
+    RSI: 10,
+    BB_WND: 15,
+    ATR_MULT: 4.0,
+    ATR_TP_MULT: 8.0,
+    ATR_PERIOD: 14,
+  },
+  "ETH-USD": {
+    RSI: 12,
+    BB_WND: 18,
+    ATR_MULT: 3.5,
+    ATR_TP_MULT: 7.0,
+    ATR_PERIOD: 14,
+  },
+};
 
 // ---------------- TOOLS ----------------
 
 const sendTelegramMessage = ai.defineTool(
   {
     name: 'sendTelegramMessage',
-    description: 'Sends a message to a specified Telegram chat.',
+    description: 'Sends a text message to a specified Telegram chat.',
     inputSchema: z.object({
-      text: z.string().describe("The text of the message to send. Can include HTML formatting."),
+      text: z
+        .string()
+        .describe('The text of the message to send. Can include HTML formatting.'),
     }),
     outputSchema: z.object({
       success: z.boolean(),
@@ -50,76 +63,191 @@ const sendTelegramMessage = ai.defineTool(
     }),
   },
   async ({text}) => {
-    if (!TOKEN || !CHAT_ID) {
-      const msg = "Telegram TOKEN/CHAT_ID not set. Skipping message.";
+    if (!TELEGRAM_TOKEN || !TELEGRAM_CHAT_ID) {
+      const msg = 'Telegram TOKEN/CHAT_ID not set. Skipping message.';
       console.log(msg);
-      return { success: false, message: msg };
+      return {success: false, message: msg};
     }
-    const url = `https://api.telegram.org/bot${TOKEN}/sendMessage`;
+    const url = `https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage`;
     try {
       await axios.post(url, {
-        chat_id: CHAT_ID,
+        chat_id: TELEGRAM_CHAT_ID,
         text: text,
-        parse_mode: 'HTML'
+        parse_mode: 'HTML',
       });
-      return { success: true, message: "Message sent." };
+      return {success: true, message: 'Message sent.'};
     } catch (e: any) {
       const msg = `TG send error: ${e.message}`;
       console.error(msg);
-      return { success: false, message: msg };
+      return {success: false, message: msg};
     }
   }
 );
 
+const sendTelegramPhoto = ai.defineTool(
+  {
+    name: 'sendTelegramPhoto',
+    description: 'Sends a photo to a specified Telegram chat with a caption.',
+    inputSchema: z.object({
+        photoUrl: z.string().describe("The URL of the photo to send."),
+        caption: z.string().optional().describe("The caption for the photo. Can include HTML formatting."),
+    }),
+    outputSchema: z.object({ success: z.boolean(), message: z.string() }),
+  },
+  async ({ photoUrl, caption }) => {
+    if (!TELEGRAM_TOKEN || !TELEGRAM_CHAT_ID) {
+        const msg = "Telegram TOKEN/CHAT_ID not set. Skipping photo.";
+        console.log(msg);
+        return { success: false, message: msg };
+    }
+    const url = `https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendPhoto`;
+    try {
+        await axios.post(url, {
+            chat_id: TELEGRAM_CHAT_ID,
+            photo: photoUrl,
+            caption: caption,
+            parse_mode: 'HTML'
+        });
+        return { success: true, message: "Photo sent." };
+    } catch (e: any) {
+        const msg = `TG send photo error: ${e.response?.data?.description || e.message}`;
+        console.error(msg);
+        return { success: false, message: msg };
+    }
+  }
+);
+
+
 const getStockData = ai.defineTool(
   {
-      name: 'getStockData',
-      description: 'Fetches historical stock data for a given ticker.',
-      inputSchema: z.object({
-          ticker: z.string().describe('The stock ticker symbol (e.g., AAPL, BTC-USD).'),
-          period: z.string().optional().default('5d').describe('The period to fetch (e.g., 1d, 5d, 1mo, 1y).'),
-          interval: z.string().optional().default('15m').describe('The data interval (e.g., 1m, 15m, 1d).'),
-      }),
-      outputSchema: z.any(),
+    name: 'getStockData',
+    description: 'Fetches historical stock data for a given ticker.',
+    inputSchema: z.object({
+      ticker: z
+        .string()
+        .describe('The stock ticker symbol (e.g., AAPL, BTC-USD).'),
+      period: z
+        .string()
+        .optional()
+        .default('5d')
+        .describe('The period to fetch (e.g., 1d, 5d, 1mo, 1y).'),
+      interval: z
+        .string()
+        .optional()
+        .default('15m')
+        .describe('The data interval (e.g., 1m, 15m, 1d).'),
+    }),
+    outputSchema: z.any(),
   },
   async ({ticker, period, interval}) => {
-      console.log(`Simulating data fetch for ${ticker} | Period: ${period}, Interval: ${interval}`);
-      const data: any[] = [];
-      let lastClose = 100 + Math.random() * 500;
-      const date = new Date();
-      for (let i = 0; i < 200; i++) { // Increased data points for better indicator calculation
-          const change = (Math.random() - 0.5) * 5;
-          const open = lastClose;
-          const close = open + change;
-          const high = Math.max(open, close) + Math.random() * 2;
-          const low = Math.min(open, close) - Math.random() * 2;
-          data.push({
-              Date: new Date(date.getTime() - (200 - i) * 15 * 60000).toISOString(),
-              Open: open,
-              High: high,
-              Low: low,
-              Close: close,
-              Volume: 1000000 + Math.random() * 5000000,
-          });
-          lastClose = close;
-      }
-      return data;
+    // In a real scenario, this would call yfinance or a financial API.
+    // We simulate the data generation to avoid real API calls in this context.
+    console.log(
+      `Simulating data fetch for ${ticker} | Period: ${period}, Interval: ${interval}`
+    );
+    const data: any[] = [];
+    let lastClose = 100 + Math.random() * 500;
+    const date = new Date();
+    for (let i = 0; i < 200; i++) {
+      const change = (Math.random() - 0.5) * 5;
+      const open = lastClose;
+      const close = open + change;
+      const high = Math.max(open, close) + Math.random() * 2;
+      const low = Math.min(open, close) - Math.random() * 2;
+      data.push({
+        Date: new Date(
+          date.getTime() - (200 - i) * 15 * 60000
+        ).toISOString(),
+        Open: open,
+        High: high,
+        Low: low,
+        Close: close,
+        Volume: 1000000 + Math.random() * 5000000,
+      });
+      lastClose = close;
+    }
+    return data;
+  }
+);
+
+const getTopAssets = ai.defineTool(
+  {
+    name: 'getTopAssets',
+    description: 'Gets a list of top 50 trending and volatile stocks and cryptocurrencies.',
+    inputSchema: z.object({}),
+    outputSchema: z.array(z.string()),
+  },
+  async () => {
+    // This is a mock. In a real scenario, this would use an API like CoinMarketCap, a news API, or a stock screener.
+    const stocks = ["AAPL", "MSFT", "GOOGL", "AMZN", "TSLA", "NVDA", "JPM", "V", "PG", "NFLX", "JNJ", "WMT", "DIS", "KO", "PFE", "BAC", "XOM", "CVX", "COST", "CRM"];
+    const crypto = ["BTC-USD", "ETH-USD", "BNB-USD", "SOL-USD", "DOGE-USD", "XRP-USD", "ADA-USD", "AVAX-USD", "DOT-USD", "SHIB-USD"];
+    // To make it dynamic, we'll shuffle and pick a subset.
+    return [...stocks, ...crypto].sort(() => 0.5 - Math.random()).slice(0, 25);
+  }
+);
+
+const generateChart = ai.defineTool(
+  {
+    name: 'generateChart',
+    description: 'Generates a financial chart URL using an external API.',
+    inputSchema: z.object({
+        ticker: z.string(),
+        data: z.array(z.object({
+            Date: z.string(),
+            Open: z.number(),
+            High: z.number(),
+            Low: z.number(),
+            Close: z.number(),
+        })),
+        tradeAction: z.object({
+            type: z.enum(["buy", "sell"]),
+            price: z.number(),
+            time: z.string(),
+        }).optional(),
+    }),
+    outputSchema: z.string().url(),
+  },
+  async ({ ticker, data, tradeAction }) => {
+    const labels = data.map(d => new Date(d.Date).toLocaleTimeString());
+    const closePrices = data.map(d => d.Close);
+    
+    const chartConfig = {
+        type: 'line',
+        data: {
+            labels: labels,
+            datasets: [{
+                label: 'Close Price',
+                data: closePrices,
+                borderColor: 'rgb(54, 162, 235)',
+                fill: false,
+                pointRadius: 0,
+            }]
+        },
+        options: {
+            title: { display: true, text: `${ticker} Chart` },
+            // ... other chart.js options
+        }
+    };
+
+    if (tradeAction) {
+        // Add annotation for trade action - simplified for quickchart.io
+    }
+
+    const encodedConfig = encodeURIComponent(JSON.stringify(chartConfig));
+    return `https://quickchart.io/chart?c=${encodedConfig}`;
   }
 );
 
 
 // ---------------- BOT LOGIC ----------------
 
-const BotInputSchema = z.object({}); // No input needed, runs for all tickers
+const BotInputSchema = z.object({});
 export type BotInput = z.infer<typeof BotInputSchema>;
 
-const BotOutputSchema = z.object({
-  log: z.string(),
-});
+const BotOutputSchema = z.object({log: z.string()});
 export type BotOutput = z.infer<typeof BotOutputSchema>;
 
-// --- Helper function translations from Python to TypeScript ---
-
+// Helper functions (RSI, Bollinger) remain the same
 function compute_rsi(series: number[], period = 14): number[] {
   const rsi: number[] = [];
   let gains: number[] = [];
@@ -131,9 +259,11 @@ function compute_rsi(series: number[], period = 14): number[] {
     losses.push(delta < 0 ? -delta : 0);
 
     if (i >= period) {
-      const avgGain = (gains.slice(i - period, i).reduce((a, b) => a + b, 0)) / period;
-      const avgLoss = (losses.slice(i - period, i).reduce((a, b) => a + b, 0)) / period;
-      
+      const avgGain =
+        gains.slice(i - period, i).reduce((a, b) => a + b, 0) / period;
+      const avgLoss =
+        losses.slice(i - period, i).reduce((a, b) => a + b, 0) / period;
+
       if (avgLoss === 0) {
         rsi.push(100);
       } else {
@@ -141,49 +271,76 @@ function compute_rsi(series: number[], period = 14): number[] {
         rsi.push(100 - (100 / (1 + rs)));
       }
     } else {
-        rsi.push(50); 
+      rsi.push(50);
     }
   }
-  // Prepend values to match original series length
-  return Array(series.length - rsi.length).fill(50).concat(rsi);
+  return Array(series.length - rsi.length)
+    .fill(50)
+    .concat(rsi);
 }
 
+function compute_bollinger(
+  series: number[],
+  window = 20,
+  k = 2
+): {upper: number[]; lower: number[]; sma: number[]; band_width: number[]} {
+  const sma: number[] = [];
+  const upper: number[] = [];
+  const lower: number[] = [];
+  const band_width: number[] = [];
 
-function compute_bollinger(series: number[], window = 20, k = 2): { upper: number[], lower: number[], sma: number[], band_width: number[] } {
-    const sma: number[] = [];
-    const std: number[] = [];
-    const upper: number[] = [];
-    const lower: number[] = [];
-    const band_width: number[] = [];
+  for (let i = 0; i < series.length; i++) {
+    if (i >= window - 1) {
+      const windowSlice = series.slice(i - window + 1, i + 1);
+      const mean = windowSlice.reduce((a, b) => a + b, 0) / window;
+      const variance =
+        windowSlice.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / window;
+      const standardDeviation = Math.sqrt(variance);
 
-    for (let i = 0; i < series.length; i++) {
-        if (i >= window - 1) {
-            const windowSlice = series.slice(i - window + 1, i + 1);
-            const mean = windowSlice.reduce((a, b) => a + b, 0) / window;
-            const variance = windowSlice.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / window;
-            const standardDeviation = Math.sqrt(variance);
+      const up = mean + k * standardDeviation;
+      const low = mean - k * standardDeviation;
 
-            const up = mean + k * standardDeviation;
-            const low = mean - k * standardDeviation;
-
-            sma.push(mean);
-            std.push(standardDeviation);
-            upper.push(up);
-            lower.push(low);
-            band_width.push(mean > 0 ? (up - low) / mean * 100 : 0);
-
-        } else {
-            sma.push(NaN);
-            std.push(NaN);
-            upper.push(NaN);
-            lower.push(NaN);
-            band_width.push(NaN);
-        }
+      sma.push(mean);
+      upper.push(up);
+      lower.push(low);
+      band_width.push(mean > 0 ? ((up - low) / mean) * 100 : 0);
+    } else {
+      sma.push(NaN);
+      upper.push(NaN);
+      lower.push(NaN);
+      band_width.push(NaN);
     }
-    return { upper, lower, sma, band_width };
+  }
+  return {upper, lower, sma, band_width};
 }
 
-// Full logic implemented inside the main flow
+// AI-powered analysis prompt
+const tradeAnalysisPrompt = ai.definePrompt({
+  name: 'tradeAnalysisPrompt',
+  tools: [sendTelegramMessage, sendTelegramPhoto, generateChart],
+  system: `You are the world's most advanced trading AI.
+Your goal is to maximize profit while minimizing risk.
+You will be given market data, technical indicators, and current portfolio status.
+Based on this information, you MUST decide whether to BUY, SELL, or HOLD.
+
+- **BUY**: If all indicators strongly suggest a price increase.
+- **SELL**: If you have an open position and indicators suggest a price decrease or a stop-loss is hit.
+- **HOLD**: In all other cases.
+
+When you decide to BUY, you MUST:
+1. Calculate the quantity, stop-loss, and take-profit.
+2. Send a Telegram message announcing the BUY.
+3. Generate a chart for the trade.
+4. Send the chart photo to Telegram.
+
+When you decide to SELL an existing position, you MUST:
+1. Send a Telegram message announcing the SELL and the Profit/Loss.
+
+You must provide your reasoning for every decision.
+Your response MUST be in the correct tool-use format.`,
+});
+
+
 const tradingBotFlow = ai.defineFlow(
   {
     name: 'tradingBotFlow',
@@ -193,106 +350,70 @@ const tradingBotFlow = ai.defineFlow(
   async () => {
     let logOutput = "";
     
-    await sendTelegramMessage({text: `<b>🤖 Live paper trading v6 started.</b> Tickers: ${TICKERS.length}. Current Capital <b>$${START_CAPITAL.toFixed(2)}</b>`});
-    logOutput += `[System] Bot started for ${TICKERS.length} tickers.\n`;
+    await sendTelegramMessage({text: `<b>🤖 AlphaBot v7 Started.</b> Analyzing market...`});
+    logOutput += `[System] Bot started. Fetching dynamic asset list.\n`;
     
-    let liveCapital = START_CAPITAL;
-    // In a real stateful app, this would be persisted. Here it's scoped to the flow run.
-    let livePositions: { [key: string]: any } = {};
+    const tickers = await getTopAssets({});
+    logOutput += `[System] Analyzing ${tickers.length} top assets: ${tickers.join(', ')}\n`;
 
-    await sendTelegramMessage({text: `⌛️ Загружаю данные... (1-2 минуты)`});
-    
-    const dataCache: {[key: string]: any} = {};
-    for (const ticker of TICKERS) {
-        // Simplified data fetching for demonstration; a real bot would fetch more strategically.
-        const data = await getStockData({ ticker: ticker, interval: '15m', period: '5d' });
-        if (data && data.length > 0) {
-            dataCache[ticker] = data;
+    let liveCapital = START_CAPITAL;
+    let livePositions: {[key: string]: any} = {};
+
+    for (const ticker of tickers) {
+        const data = await getStockData({ticker, interval: '15m', period: '5d'});
+        if (!data || data.length < 20) continue;
+
+        const closePrices = data.map((d: any) => d.Close);
+        const lastPrice = closePrices[closePrices.length - 1];
+
+        const settings = TICKER_SETTINGS[ticker] || TICKER_SETTINGS['default'];
+        const rsi = compute_rsi(closePrices, settings.RSI);
+        const {upper, lower} = compute_bollinger(closePrices, settings.BB_WND);
+        
+        const context = `
+        Asset: ${ticker}
+        Current Price: ${lastPrice.toFixed(4)}
+        Capital: ${liveCapital.toFixed(2)}
+        Current Position: ${JSON.stringify(livePositions[ticker] || 'None')}
+        
+        Technical Indicators:
+        - RSI(${settings.RSI}): ${rsi[rsi.length - 1].toFixed(2)}
+        - Bollinger Bands(${settings.BB_WND}): Upper=${upper[upper.length - 1].toFixed(4)}, Lower=${lower[lower.length - 1].toFixed(4)}
+        
+        Raw Data (last 5 periods):
+        ${JSON.stringify(data.slice(-5), null, 2)}
+        `;
+
+        logOutput += `[${ticker}] Analyzing...\n${context}\n`;
+        
+        // Let the AI agent make the decision
+        const {output: aiDecision} = await tradeAnalysisPrompt({prompt: context});
+
+        // Here we would process the tool calls returned by `aiDecision` to update state.
+        // This part is complex as it requires a loop to handle multiple tool calls and state updates.
+        // For now, we log the AI's intended actions.
+        if (Array.isArray(aiDecision) && aiDecision.some(d => d.toolRequest)) {
+            logOutput += `[${ticker}] AI decided to take action. See Telegram for details.\n`;
+            for(const part of aiDecision) {
+                if(part.toolRequest) {
+                    console.log('Tool call requested:', part.toolRequest);
+                    // In a real app, you'd execute the tool and feed the result back to the AI.
+                }
+            }
+        } else {
+            logOutput += `[${ticker}] AI decided to HOLD.\n`;
         }
     }
 
-    await sendTelegramMessage({text: `✅ Загрузка завершена. Анализирую...`});
-
-    // --- Main Analysis Loop ---
-    for (const ticker of TICKERS) {
-        const df = dataCache[ticker];
-        if (!df || df.length < 20) { // Need enough data for indicators
-            continue;
-        }
-
-        const closePrices = df.map((d: any) => d.Close);
-        const lastPrice = closePrices[closePrices.length - 1];
-
-        // --- Calculate Indicators ---
-        const settings = TICKER_SETTINGS[ticker];
-        const rsi = compute_rsi(closePrices, settings.RSI);
-        const { upper, lower } = compute_bollinger(closePrices, settings.BB_WND);
-        const lastRsi = rsi[rsi.length - 1];
-        const lastUpper = upper[upper.length - 1];
-        const lastLower = lower[lower.length - 1];
-        
-        let signal = "hold";
-        let context = "";
-
-        // --- Position Management (Simplified Exit Logic) ---
-        if (livePositions[ticker] && livePositions[ticker].qty > 0) {
-            const entryPrice = livePositions[ticker].entry_price;
-            // Simple exit logic: sell if RSI > 70 or price drops 5%
-            if (lastRsi > 70) {
-                signal = "sell";
-                context = "RSI > 70";
-            } else if (lastPrice < entryPrice * 0.95) {
-                signal = "sell";
-                context = "Stop-Loss 5%";
-            }
-
-            if (signal === "sell") {
-                const qty = livePositions[ticker].qty;
-                const pnl = (lastPrice - entryPrice) * qty;
-                liveCapital += lastPrice * qty;
-                const msg = `<b>🔻 LIVE SELL (${context})</b> ${ticker} @ ${lastPrice.toFixed(2)}. PnL: <b>$${pnl.toFixed(2)}</b>. Capital: $${liveCapital.toFixed(2)}`;
-                await sendTelegramMessage({text: msg});
-                logOutput += `${msg}\n`;
-                delete livePositions[ticker];
-            }
-        }
-        // --- New Position (Entry Logic) ---
-        else {
-            if (lastRsi < 30 && lastPrice < lastLower) {
-                signal = "buy";
-                context = "RSI < 30 & Below BB";
-            }
-
-            if (signal === "buy") {
-                const riskAmount = liveCapital * 0.02; // Risk 2% of capital
-                const qty = riskAmount / lastPrice;
-                if (liveCapital >= riskAmount) {
-                    liveCapital -= riskAmount;
-                    livePositions[ticker] = { qty: qty, entry_price: lastPrice };
-                    const msg = `<b>📈 LIVE BUY (${context})</b> ${ticker} qty=${qty.toFixed(6)} @ <b>${lastPrice.toFixed(2)}</b>`;
-                    await sendTelegramMessage({text: msg});
-                    logOutput += `${msg}\n`;
-                }
-            }
-        }
-    } // End of ticker loop
-
-    const equity = liveCapital + Object.keys(livePositions).reduce((acc, ticker) => {
-        const pos = livePositions[ticker];
-        const lastPrice = dataCache[ticker][dataCache[ticker].length - 1].Close;
-        return acc + (pos.qty * lastPrice);
-    }, 0);
-
-    const report = `<b>📣 LIVE БАЛАНС:</b> Equity: <b>$${equity.toFixed(2)}</b> | Cash: $${liveCapital.toFixed(2)}`;
-    await sendTelegramMessage({ text: report });
+    const report = `<b>📣 Cycle Complete.</b> Final Capital (simulated): <b>$${liveCapital.toFixed(2)}</b>`;
+    await sendTelegramMessage({text: report});
     logOutput += `${report}\n`;
-    
+
     return {
       log: logOutput,
     };
   }
 );
-
 
 export async function runTradingBot(): Promise<BotOutput> {
   return tradingBotFlow({});

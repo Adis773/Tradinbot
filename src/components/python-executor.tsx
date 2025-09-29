@@ -12,20 +12,17 @@ import { Button } from "@/components/ui/button";
 import { Play, Download, Terminal, Loader, Bot, Trash2 } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { runTradingBotAction } from "@/app/actions";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 
 export function PythonExecutor() {
   const [isExecuting, setIsExecuting] = useState(false);
   const [logs, setLogs] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [ticker, setTicker] = useState("AAPL");
   const scrollAreaRef = useRef<HTMLDivElement>(null);
 
   const startBot = async () => {
     setIsExecuting(true);
     setError(null);
-    setLogs([`[System] Starting trading bot for all tickers...`]);
+    setLogs([`[System] Starting trading bot... This may take a few minutes.`]);
 
     try {
         const result = await runTradingBotAction();
@@ -34,7 +31,6 @@ export function PythonExecutor() {
             setError(result.error);
             setLogs(prev => [...prev, `[Error] ${result.error}`]);
         } else {
-            // Split the log by newlines to display as separate lines
             const newLogs = result.log.split('\n').filter(line => line.trim() !== '');
             setLogs(prev => [...prev, ...newLogs]);
         }
@@ -80,7 +76,7 @@ export function PythonExecutor() {
     <div className="flex flex-col min-h-screen bg-gray-900 text-white font-body">
       <header className="flex items-center gap-3 px-4 sm:px-6 py-4 border-b border-gray-700">
         <Bot className="h-8 w-8 text-primary" />
-        <h1 className="text-2xl font-semibold text-gray-100">Trading Bot Playground</h1>
+        <h1 className="text-2xl font-semibold text-gray-100">AlphaBot v7 Control</h1>
       </header>
       <main className="flex-1 flex flex-col gap-6 p-4 sm:p-6">
         <Card className="shadow-lg bg-gray-800 border-gray-700">
@@ -89,7 +85,7 @@ export function PythonExecutor() {
               <div className="mb-4 sm:mb-0">
                 <CardTitle className="text-white">Trading Bot Control</CardTitle>
                 <CardDescription className="text-gray-400">
-                  Run the trading bot for all configured tickers.
+                  Run the full analysis cycle for all top assets.
                 </CardDescription>
               </div>
               <div className="flex items-center gap-4">
@@ -115,7 +111,7 @@ export function PythonExecutor() {
                   Bot Logs
                 </CardTitle>
                 <CardDescription className="text-gray-400 mt-1">
-                  Live output from the trading bot.
+                  Live output from the trading bot analysis cycle.
                 </CardDescription>
               </div>
               <div className="flex gap-2">
