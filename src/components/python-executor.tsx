@@ -25,16 +25,18 @@ export function PythonExecutor() {
   const startBot = async () => {
     setIsExecuting(true);
     setError(null);
-    setLogs([`[System] Starting trading bot for ${ticker}...`]);
+    setLogs([`[System] Starting trading bot for all tickers...`]);
 
     try {
-        const result = await runTradingBotAction({ ticker });
+        const result = await runTradingBotAction();
         
         if (result.error) {
             setError(result.error);
             setLogs(prev => [...prev, `[Error] ${result.error}`]);
         } else {
-            setLogs(prev => [...prev, result.log]);
+            // Split the log by newlines to display as separate lines
+            const newLogs = result.log.split('\n').filter(line => line.trim() !== '');
+            setLogs(prev => [...prev, ...newLogs]);
         }
     } catch (e: any) {
         const errText = `Failed to run bot: ${e.message}`;
@@ -87,22 +89,10 @@ export function PythonExecutor() {
               <div className="mb-4 sm:mb-0">
                 <CardTitle className="text-white">Trading Bot Control</CardTitle>
                 <CardDescription className="text-gray-400">
-                  Configure and run the trading bot.
+                  Run the trading bot for all configured tickers.
                 </CardDescription>
               </div>
               <div className="flex items-center gap-4">
-                 <div className="grid w-full max-w-sm items-center gap-1.5">
-                    <Label htmlFor="ticker" className="text-gray-400">Ticker</Label>
-                    <Input 
-                        id="ticker" 
-                        type="text" 
-                        placeholder="e.g., AAPL" 
-                        value={ticker} 
-                        onChange={(e) => setTicker(e.target.value.toUpperCase())}
-                        className="bg-gray-900 border-gray-600 text-white w-32"
-                        disabled={isExecuting}
-                    />
-                 </div>
                  <Button onClick={startBot} size="lg" className="bg-primary hover:bg-primary/90 text-primary-foreground w-48 self-end" disabled={isExecuting}>
                   {isExecuting ? (
                     <Loader className="mr-2 h-5 w-5 animate-spin" />
@@ -164,7 +154,7 @@ export function PythonExecutor() {
                   ))
                 ) : (
                   <div className="flex items-center justify-center h-full text-gray-500">
-                    <p>Enter a ticker and press "Start Bot" to begin.</p>
+                    <p>Press "Start Bot" to begin the analysis cycle.</p>
                   </div>
                 )}
               </div>

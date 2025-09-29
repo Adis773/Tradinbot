@@ -29,10 +29,10 @@ export async function runPythonCode(input: { code: string }) {
   }
 }
 
-export async function runTradingBotAction(input: { ticker: string }) {
+export async function runTradingBotAction() {
     const startTime = Date.now();
     try {
-        const result = await runTradingBot({ ticker: input.ticker });
+        const result = await runTradingBot();
         const endTime = Date.now();
         const executionTime = (endTime - startTime) / 1000;
 

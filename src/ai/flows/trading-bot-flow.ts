@@ -13,8 +13,8 @@ import axios from 'axios';
 
 // ---------------- CONFIG ----------------
 
-const TOKEN = process.env.TELEGRAM_TOKEN || ""; // It's better to use environment variables
-const CHAT_ID = process.env.TELEGRAM_CHAT_ID || "";
+const TOKEN = "8416048420:AAEmA1FitnwWyTNfEASOxEJ2swgAEd3dngo";
+const CHAT_ID = "7927908907";
 
 const TICKERS = [
   "AAPL", "MSFT", "GOOGL", "AMZN", "TSLA", "NVDA", "JPM", "V", "PG", "NFLX",
@@ -31,6 +31,9 @@ const TICKER_SETTINGS: { [key: string]: any } = {
   "ETH-USD": {"RSI": 12, "BB_WND": 18, "ATR_MULT": 3.5, "ATR_TP_MULT": 7.0, "ATR_PERIOD": 14},
   ...Object.fromEntries(TICKERS.filter(t => !["AAPL", "TSLA", "BTC-USD", "ETH-USD", "SPY"].includes(t)).map(t => [t, {"RSI": 14, "BB_WND": 20, "ATR_MULT": 2.5, "ATR_TP_MULT": 4.0, "ATR_PERIOD": 14}]))
 };
+
+const START_CAPITAL = 10000.0;
+const TRADE_COOLDOWN = 60; // seconds
 
 // ---------------- TOOLS ----------------
 
@@ -68,7 +71,6 @@ const sendTelegramMessage = ai.defineTool(
   }
 );
 
-// A simplified tool to get historical data. A real implementation would use a proper financial data API.
 const getStockData = ai.defineTool(
   {
       name: 'getStockData',
@@ -78,24 +80,21 @@ const getStockData = ai.defineTool(
           period: z.string().optional().default('5d').describe('The period to fetch (e.g., 1d, 5d, 1mo, 1y).'),
           interval: z.string().optional().default('15m').describe('The data interval (e.g., 1m, 15m, 1d).'),
       }),
-      outputSchema: z.any(), // In a real scenario, this would be a strict schema.
+      outputSchema: z.any(),
   },
   async ({ticker, period, interval}) => {
-      // This is a placeholder. In a real-world scenario, you would call a real financial data API.
-      // We'll simulate a response that looks like a yfinance dataframe.
       console.log(`Simulating data fetch for ${ticker} | Period: ${period}, Interval: ${interval}`);
-      // Generate some random data for demonstration
       const data: any[] = [];
       let lastClose = 100 + Math.random() * 500;
       const date = new Date();
-      for (let i = 0; i < 100; i++) {
+      for (let i = 0; i < 200; i++) { // Increased data points for better indicator calculation
           const change = (Math.random() - 0.5) * 5;
           const open = lastClose;
           const close = open + change;
           const high = Math.max(open, close) + Math.random() * 2;
           const low = Math.min(open, close) - Math.random() * 2;
           data.push({
-              Date: new Date(date.getTime() - (100 - i) * 15 * 60000).toISOString(),
+              Date: new Date(date.getTime() - (200 - i) * 15 * 60000).toISOString(),
               Open: open,
               High: high,
               Low: low,
@@ -111,9 +110,7 @@ const getStockData = ai.defineTool(
 
 // ---------------- BOT LOGIC ----------------
 
-const BotInputSchema = z.object({
-  ticker: z.string().describe('The ticker symbol to analyze.'),
-});
+const BotInputSchema = z.object({}); // No input needed, runs for all tickers
 export type BotInput = z.infer<typeof BotInputSchema>;
 
 const BotOutputSchema = z.object({
@@ -144,10 +141,11 @@ function compute_rsi(series: number[], period = 14): number[] {
         rsi.push(100 - (100 / (1 + rs)));
       }
     } else {
-        rsi.push(50); // Using 50 as a neutral placeholder
+        rsi.push(50); 
     }
   }
-  return rsi;
+  // Prepend values to match original series length
+  return Array(series.length - rsi.length).fill(50).concat(rsi);
 }
 
 
@@ -175,66 +173,127 @@ function compute_bollinger(series: number[], window = 20, k = 2): { upper: numbe
             band_width.push(mean > 0 ? (up - low) / mean * 100 : 0);
 
         } else {
-            sma.push(0);
-            std.push(0);
-            upper.push(0);
-            lower.push(0);
-            band_width.push(0);
+            sma.push(NaN);
+            std.push(NaN);
+            upper.push(NaN);
+            lower.push(NaN);
+            band_width.push(NaN);
         }
     }
-
     return { upper, lower, sma, band_width };
 }
 
-const tradingBotPrompt = ai.definePrompt({
-    name: 'tradingBotPrompt',
-    system: `You are an expert trading bot. You will be given a ticker to analyze.
-             Your role is to simulate the execution of a trading strategy for that ticker and report the actions taken.
-             You have access to tools to fetch data and send messages.
-             The user has started the bot for a specific ticker. You must now run the main trading loop for that ticker.
-             Simulate the bot's live loop: fetch data, analyze it, manage a simulated position, and generate reports.
-             Send key events like starting the bot, buying/selling, and periodic reports to Telegram.
-             Your final output should be a log of all actions taken.`,
-    input: {
-        schema: z.object({
-            ticker: z.string(),
-        }),
-    },
-    tools: [sendTelegramMessage, getStockData],
-    output: {
-        schema: z.object({
-            actions: z.array(z.string()).describe("A log of actions taken by the bot during its execution loop for the given ticker.")
-        })
-    }
-});
-
-
+// Full logic implemented inside the main flow
 const tradingBotFlow = ai.defineFlow(
   {
     name: 'tradingBotFlow',
     inputSchema: BotInputSchema,
     outputSchema: BotOutputSchema,
   },
-  async (input) => {
-    // This flow will now orchestrate the bot's logic using the prompt and tools.
-    await sendTelegramMessage({text: `<b>🤖 Live paper trading v6 started for ${input.ticker}.</b>`});
+  async () => {
+    let logOutput = "";
+    
+    await sendTelegramMessage({text: `<b>🤖 Live paper trading v6 started.</b> Tickers: ${TICKERS.length}. Current Capital <b>$${START_CAPITAL.toFixed(2)}</b>`});
+    logOutput += `[System] Bot started for ${TICKERS.length} tickers.\n`;
+    
+    let liveCapital = START_CAPITAL;
+    // In a real stateful app, this would be persisted. Here it's scoped to the flow run.
+    let livePositions: { [key: string]: any } = {};
 
-    // The prompt will now handle the simulation of the loop.
-    // In a real scenario, this would be a long-running process, but here we simulate one cycle.
-    const llmResponse = await tradingBotPrompt(input);
+    await sendTelegramMessage({text: `⌛️ Загружаю данные... (1-2 минуты)`});
+    
+    const dataCache: {[key: string]: any} = {};
+    for (const ticker of TICKERS) {
+        // Simplified data fetching for demonstration; a real bot would fetch more strategically.
+        const data = await getStockData({ ticker: ticker, interval: '15m', period: '5d' });
+        if (data && data.length > 0) {
+            dataCache[ticker] = data;
+        }
+    }
 
-    // For this example, we just return the log of simulated actions.
-    const logOutput = llmResponse.output?.actions.join('\\n') || "No actions taken in this cycle.";
+    await sendTelegramMessage({text: `✅ Загрузка завершена. Анализирую...`});
 
-    await sendTelegramMessage({text: `<b>🏁 Bot cycle for ${input.ticker} complete.</b>\n${logOutput}`});
+    // --- Main Analysis Loop ---
+    for (const ticker of TICKERS) {
+        const df = dataCache[ticker];
+        if (!df || df.length < 20) { // Need enough data for indicators
+            continue;
+        }
 
+        const closePrices = df.map((d: any) => d.Close);
+        const lastPrice = closePrices[closePrices.length - 1];
+
+        // --- Calculate Indicators ---
+        const settings = TICKER_SETTINGS[ticker];
+        const rsi = compute_rsi(closePrices, settings.RSI);
+        const { upper, lower } = compute_bollinger(closePrices, settings.BB_WND);
+        const lastRsi = rsi[rsi.length - 1];
+        const lastUpper = upper[upper.length - 1];
+        const lastLower = lower[lower.length - 1];
+        
+        let signal = "hold";
+        let context = "";
+
+        // --- Position Management (Simplified Exit Logic) ---
+        if (livePositions[ticker] && livePositions[ticker].qty > 0) {
+            const entryPrice = livePositions[ticker].entry_price;
+            // Simple exit logic: sell if RSI > 70 or price drops 5%
+            if (lastRsi > 70) {
+                signal = "sell";
+                context = "RSI > 70";
+            } else if (lastPrice < entryPrice * 0.95) {
+                signal = "sell";
+                context = "Stop-Loss 5%";
+            }
+
+            if (signal === "sell") {
+                const qty = livePositions[ticker].qty;
+                const pnl = (lastPrice - entryPrice) * qty;
+                liveCapital += lastPrice * qty;
+                const msg = `<b>🔻 LIVE SELL (${context})</b> ${ticker} @ ${lastPrice.toFixed(2)}. PnL: <b>$${pnl.toFixed(2)}</b>. Capital: $${liveCapital.toFixed(2)}`;
+                await sendTelegramMessage({text: msg});
+                logOutput += `${msg}\n`;
+                delete livePositions[ticker];
+            }
+        }
+        // --- New Position (Entry Logic) ---
+        else {
+            if (lastRsi < 30 && lastPrice < lastLower) {
+                signal = "buy";
+                context = "RSI < 30 & Below BB";
+            }
+
+            if (signal === "buy") {
+                const riskAmount = liveCapital * 0.02; // Risk 2% of capital
+                const qty = riskAmount / lastPrice;
+                if (liveCapital >= riskAmount) {
+                    liveCapital -= riskAmount;
+                    livePositions[ticker] = { qty: qty, entry_price: lastPrice };
+                    const msg = `<b>📈 LIVE BUY (${context})</b> ${ticker} qty=${qty.toFixed(6)} @ <b>${lastPrice.toFixed(2)}</b>`;
+                    await sendTelegramMessage({text: msg});
+                    logOutput += `${msg}\n`;
+                }
+            }
+        }
+    } // End of ticker loop
+
+    const equity = liveCapital + Object.keys(livePositions).reduce((acc, ticker) => {
+        const pos = livePositions[ticker];
+        const lastPrice = dataCache[ticker][dataCache[ticker].length - 1].Close;
+        return acc + (pos.qty * lastPrice);
+    }, 0);
+
+    const report = `<b>📣 LIVE БАЛАНС:</b> Equity: <b>$${equity.toFixed(2)}</b> | Cash: $${liveCapital.toFixed(2)}`;
+    await sendTelegramMessage({ text: report });
+    logOutput += `${report}\n`;
+    
     return {
-      log: `[System] Trading bot flow initiated for ${input.ticker}.\n${logOutput}`,
+      log: logOutput,
     };
   }
 );
 
 
-export async function runTradingBot(input: BotInput): Promise<BotOutput> {
-  return tradingBotFlow(input);
+export async function runTradingBot(): Promise<BotOutput> {
+  return tradingBotFlow({});
 }
