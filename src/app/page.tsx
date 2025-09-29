@@ -1,9 +1,9 @@
-import { TradingBot } from "@/components/trading-bot";
+import { PythonExecutor } from "@/components/python-executor";
 
 export default function Home() {
   return (
     <main>
-      <TradingBot />
+      <PythonExecutor />
     </main>
   );
 }
