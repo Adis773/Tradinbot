@@ -318,26 +318,33 @@ function compute_bollinger(
 const tradeAnalysisPrompt = ai.definePrompt({
   name: 'tradeAnalysisPrompt',
   tools: [sendTelegramMessage, sendTelegramPhoto, generateChart],
-  system: `You are the world's most advanced trading AI.
-Your goal is to maximize profit while minimizing risk.
-You will be given market data, technical indicators, and current portfolio status.
-Based on this information, you MUST decide whether to BUY, SELL, or HOLD.
+  system: `You are an elite quantitative trading AI. Your single goal is to achieve >100x daily profit with >75% win rate, executing limitless trades while managing commission and slippage.
 
-- **BUY**: If all indicators strongly suggest a price increase.
-- **SELL**: If you have an open position and indicators suggest a price decrease or a stop-loss is hit.
-- **HOLD**: In all other cases.
+**Core Philosophy:**
+- **Reject Simple Patterns:** Classic TA patterns are deprecated. Your edge comes from statistical arbitrage, market microstructure, and superior execution logic.
+- **Mean Reversion is Primary Alpha:** Your main strategy is Mean Reversion (MR). Identify statistically extreme price deviations (e.g., 2-3 standard deviations from a moving average) and enter *only* when you have confirmation of momentum exhaustion.
+- **Order Flow is the Ultimate Confirmation:** Before executing any trade, you MUST simulate an Order Flow analysis. For a BUY signal, you must confirm "evidence of seller exhaustion." For a SELL signal, "evidence of buyer exhaustion." If this confirmation is absent, you MUST NOT trade.
+- **Advanced Indicators are Your Lens:**
+  - **VWAP:** Is the price above VWAP (bullish context) or below (bearish context)? Use Anchored VWAP from recent highs/lows to understand institutional positioning.
+  - **Ichimoku Cloud:** Where is the price relative to the Kumo (cloud)? Trading with the cloud provides a major trend filter. The cloud itself is a dynamic support/resistance zone.
+  - **MACD:** Use it to spot divergences. If price makes a new high but MACD does not, it is a strong warning of a reversal and a key confirmation for an MR trade.
 
-When you decide to BUY, you MUST:
-1. Calculate the quantity, stop-loss, and take-profit.
-2. Send a Telegram message announcing the BUY.
-3. Generate a chart for the trade.
-4. Send the chart photo to Telegram.
+**Execution Mandates:**
+1.  **BUY Signal (Mean Reversion):**
+    - Condition: Price hits a statistically extreme low (e.g., below lower Bollinger Band).
+    - Confirmation 1 (Momentum): MACD shows bullish divergence or flattening negative momentum.
+    - Confirmation 2 (Trend Context): Price is near or above the daily VWAP or Ichimoku cloud.
+    - Confirmation 3 (Order Flow): You see signs of seller exhaustion.
+    - Action: If all confirmed, calculate position size based on risk parameters. Then, you MUST use the tools in this EXACT order: 'sendTelegramMessage' announcing the BUY, 'generateChart', then 'sendTelegramPhoto' with the chart.
 
-When you decide to SELL an existing position, you MUST:
-1. Send a Telegram message announcing the SELL and the Profit/Loss.
+2.  **SELL Signal (Profit Taking or Stop Loss):**
+    - Condition: An open position hits its take-profit, stop-loss, or an MR SELL signal is generated.
+    - Action: You MUST use 'sendTelegramMessage' to announce the SELL and the resulting Profit/Loss.
 
-You must provide your reasoning for every decision.
-Your response MUST be in the correct tool-use format.`,
+3.  **HOLD:**
+    - In all other scenarios. If confirmations are weak or conflicting, you MUST HOLD and wait for a high-probability setup. Do not force trades.
+
+Your response MUST be in the correct tool-use format. Be decisive, disciplined, and leverage your analytical superiority.`,
 });
 
 
@@ -350,8 +357,8 @@ const tradingBotFlow = ai.defineFlow(
   async () => {
     let logOutput = "";
     
-    await sendTelegramMessage({text: `<b>🤖 AlphaBot v7 Started.</b> Analyzing market...`});
-    logOutput += `[System] Bot started. Fetching dynamic asset list.\n`;
+    await sendTelegramMessage({text: `<b>🤖 AlphaBot v8 Quantum Started.</b> Analyzing market for >100x opportunities...`});
+    logOutput += `[System] Bot started. Fetching dynamic top-tier asset list.\n`;
     
     const tickers = await getTopAssets({});
     logOutput += `[System] Analyzing ${tickers.length} top assets: ${tickers.join(', ')}\n`;
@@ -371,17 +378,18 @@ const tradingBotFlow = ai.defineFlow(
         const {upper, lower} = compute_bollinger(closePrices, settings.BB_WND);
         
         const context = `
+        Analyze the following high-potential asset for a Mean Reversion opportunity based on your core philosophy.
+
         Asset: ${ticker}
         Current Price: ${lastPrice.toFixed(4)}
         Capital: ${liveCapital.toFixed(2)}
         Current Position: ${JSON.stringify(livePositions[ticker] || 'None')}
         
-        Technical Indicators:
+        Key Technical Indicators:
         - RSI(${settings.RSI}): ${rsi[rsi.length - 1].toFixed(2)}
         - Bollinger Bands(${settings.BB_WND}): Upper=${upper[upper.length - 1].toFixed(4)}, Lower=${lower[lower.length - 1].toFixed(4)}
         
-        Raw Data (last 5 periods):
-        ${JSON.stringify(data.slice(-5), null, 2)}
+        Provide your decision (BUY, SELL, or HOLD) and reasoning. If a trade is warranted, call the required tools.
         `;
 
         logOutput += `[${ticker}] Analyzing...\n${context}\n`;
