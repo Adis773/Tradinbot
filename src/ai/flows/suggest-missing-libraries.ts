@@ -10,7 +10,7 @@
  */
 
 import {ai} from '@/ai/genkit';
-import {z} from 'genkit';
+import {z} from 'zod';
 
 const SuggestMissingLibrariesInputSchema = z.object({
   code: z.string().describe('The Python code to analyze.'),
@@ -36,14 +36,14 @@ export async function suggestMissingLibraries(
 
 const suggestMissingLibrariesPrompt = ai.definePrompt({
   name: 'suggestMissingLibrariesPrompt',
-  input: {schema: SuggestMissingLibrariesInputSchema},
-  output: {schema: SuggestMissingLibrariesOutputSchema},
+  input: { schema: SuggestMissingLibrariesInputSchema },
+  output: { schema: SuggestMissingLibrariesOutputSchema },
   prompt: `You are a helpful AI assistant that identifies missing Python libraries required to run a given code snippet.
   Analyze the following Python code and suggest a list of libraries that are likely missing for the code to execute successfully.
   Return a JSON object with a "missingLibraries" field containing an array of strings, where each string is the name of a missing library.
 
   Code:
-  {{code}}`,
+  {{{code}}}`,
 });
 
 const suggestMissingLibrariesFlow = ai.defineFlow(
