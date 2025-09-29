@@ -30,12 +30,6 @@ const nextConfig: NextConfig = {
       },
     ],
   },
-  serverActions: {
-    bodySizeLimit: '4.5mb',
-    // Increase the timeout to 5 minutes (300 seconds)
-    // to allow the trading bot to run for a longer period.
-    timeout: 300,
-  },
 };
 
 export default nextConfig;
