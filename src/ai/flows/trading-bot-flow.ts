@@ -188,16 +188,22 @@ function compute_bollinger(series: number[], window = 20, k = 2): { upper: numbe
 
 const tradingBotPrompt = ai.definePrompt({
     name: 'tradingBotPrompt',
-    system: `You are an expert trading bot. You will be given trading signals and market data.
-             Your role is to execute trades based on the provided strategy and report the actions taken.
+    system: `You are an expert trading bot. You will be given a ticker to analyze.
+             Your role is to simulate the execution of a trading strategy for that ticker and report the actions taken.
              You have access to tools to fetch data and send messages.
-             The user has started the bot. You must now run the main trading loop.
-             Simulate the bot's live loop: fetch data, analyze it, manage positions, and generate reports.
-             Send key events like starting the bot, buying/selling, and periodic reports to Telegram.`,
+             The user has started the bot for a specific ticker. You must now run the main trading loop for that ticker.
+             Simulate the bot's live loop: fetch data, analyze it, manage a simulated position, and generate reports.
+             Send key events like starting the bot, buying/selling, and periodic reports to Telegram.
+             Your final output should be a log of all actions taken.`,
+    input: {
+        schema: z.object({
+            ticker: z.string(),
+        }),
+    },
     tools: [sendTelegramMessage, getStockData],
     output: {
         schema: z.object({
-            actions: z.array(z.string()).describe("A log of actions taken by the bot during its execution loop.")
+            actions: z.array(z.string()).describe("A log of actions taken by the bot during its execution loop for the given ticker.")
         })
     }
 });
@@ -211,14 +217,16 @@ const tradingBotFlow = ai.defineFlow(
   },
   async (input) => {
     // This flow will now orchestrate the bot's logic using the prompt and tools.
-    await sendTelegramMessage({text: `<b>🤖 Live paper trading v6 started.</b> Tickers: ${TICKERS.length}.`});
+    await sendTelegramMessage({text: `<b>🤖 Live paper trading v6 started for ${input.ticker}.</b>`});
 
     // The prompt will now handle the simulation of the loop.
     // In a real scenario, this would be a long-running process, but here we simulate one cycle.
-    const llmResponse = await tradingBotPrompt();
+    const llmResponse = await tradingBotPrompt(input);
 
     // For this example, we just return the log of simulated actions.
     const logOutput = llmResponse.output?.actions.join('\\n') || "No actions taken in this cycle.";
+
+    await sendTelegramMessage({text: `<b>🏁 Bot cycle for ${input.ticker} complete.</b>\n${logOutput}`});
 
     return {
       log: `[System] Trading bot flow initiated for ${input.ticker}.\n${logOutput}`,
