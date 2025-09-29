@@ -202,7 +202,20 @@ export function BotControlPanel() {
                   logs.map((log, index) => (
                     <div key={index} className="flex items-start">
                         <span className="text-gray-600 mr-4 select-none">{String(index + 1).padStart(3, ' ')}</span>
-                        <span className="flex-1" dangerouslySetInnerHTML={{ __html: log.replace(/\\n/g, '<br />') }} />
+                        <span className="flex-1" dangerouslySetInnerHTML={{ __html: log.replace(/\[/g, '<span class="text-gray-500">[</span>').replace(/\]/g, '<span class="text-gray-500">]</span>').replace(/(Analyzing|BUY|SELL|PROFIT|STOP-LOSS|CONFIRMED|REJECTED|Error|System)/g, (match) => {
+                            switch(match) {
+                                case 'Analyzing': return `<span class="text-blue-400">${match}</span>`;
+                                case 'BUY': return `<span class="text-green-400 font-bold">${match}</span>`;
+                                case 'SELL': return `<span class="text-red-400 font-bold">${match}</span>`;
+                                case 'PROFIT': return `<span class="text-green-400 font-bold">${match}</span>`;
+                                case 'STOP-LOSS': return `<span class="text-red-400 font-bold">${match}</span>`;
+                                case 'CONFIRMED': return `<span class="text-green-500">${match}</span>`;
+                                case 'REJECTED': return `<span class="text-yellow-500">${match}</span>`;
+                                case 'Error': return `<span class="text-red-500 font-bold">${match}</span>`;
+                                case 'System': return `<span class="text-purple-400">${match}</span>`;
+                                default: return match;
+                            }
+                        }) }} />
                     </div>
                   ))
                 ) : (
@@ -224,3 +237,5 @@ export function BotControlPanel() {
     </div>
   );
 }
+
+    

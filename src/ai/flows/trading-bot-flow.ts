@@ -190,84 +190,92 @@ const getTopAssets = ai.defineTool(
 );
 
 const generateChart = ai.defineTool(
-  {
-    name: 'generateChart',
-    description: 'Generates a financial chart URL using an external API for a given stock ticker and its data.',
-    inputSchema: z.object({
-        ticker: z.string().describe("The stock ticker symbol (e.g., 'AAPL')."),
-        data: z.array(z.object({
-            Date: z.string().describe("Date of the data point in ISO format."),
-            Open: z.number(),
-            High: z.number(),
-            Low: z.number(),
-            Close: z.number(),
-        })).describe("Historical price data for the chart."),
-        tradeAction: z.object({
-            type: z.enum(["buy", "sell"]),
-            price: z.number(),
-            time: z.string().describe("The ISO timestamp of the trade action."),
-        }).optional().describe("An optional trade action to annotate on the chart."),
-    }),
-    outputSchema: z.string().url().describe("A URL of the generated chart image."),
-  },
-  async ({ ticker, data, tradeAction }) => {
-    // We'll use a candlestick chart for better visualization
-    const chartData = data.slice(-100).map(d => ({
-        x: new Date(d.Date).getTime(),
-        o: d.Open,
-        h: d.High,
-        l: d.Low,
-        c: d.Close
-    }));
-
-    const chartConfig: any = {
-        type: 'candlestick',
-        data: {
-            datasets: [{
-                label: ticker,
-                data: chartData,
-                color: {
-                  up: '#00C853',
-                  down: '#FF5252',
-                  unchanged: '#999999',
-                }
-            }]
-        },
-        options: {
-            title: { display: true, text: `${ticker} Trade Analysis` },
-            plugins: {
-                annotation: {
-                    annotations: []
-                }
-            }
-        }
-    };
-
-    if (tradeAction) {
-        // Add a line and a label for the trade action
-        const tradeTime = new Date(tradeAction.time).getTime();
-        chartConfig.options.plugins.annotation.annotations.push({
-            type: 'line',
-            mode: 'vertical',
-            scaleID: 'x-axis-0',
-            value: tradeTime,
-            borderColor: tradeAction.type === 'buy' ? 'rgba(0, 200, 83, 0.7)' : 'rgba(255, 82, 82, 0.7)',
-            borderWidth: 2,
-            label: {
-                content: `${tradeAction.type.toUpperCase()} @ ${tradeAction.price.toFixed(2)}`,
-                enabled: true,
-                position: 'top'
-            }
-        });
+    {
+      name: 'generateChart',
+      description: 'Generates a financial chart URL using QuickChart.io API for a given stock ticker and its data.',
+      inputSchema: z.object({
+          ticker: z.string().describe("The stock ticker symbol (e.g., 'AAPL')."),
+          data: z.array(z.object({
+              Date: z.string().describe("Date of the data point in ISO format."),
+              Open: z.number(),
+              High: z.number(),
+              Low: z.number(),
+              Close: z.number(),
+          })).describe("Historical price data for the chart."),
+          tradeAction: z.object({
+              type: z.enum(["buy", "sell"]),
+              price: z.number(),
+              time: z.string().describe("The ISO timestamp of the trade action."),
+          }).optional().describe("An optional trade action to annotate on the chart."),
+      }),
+      outputSchema: z.string().url().describe("A URL of the generated chart image."),
+    },
+    async ({ ticker, data, tradeAction }) => {
+      // Use the last 60 data points for a cleaner chart
+      const chartData = data.slice(-60).map(d => ({
+          x: new Date(d.Date).getTime(),
+          o: d.Open,
+          h: d.High,
+          l: d.Low,
+          c: d.Close
+      }));
+  
+      const chartConfig: any = {
+          type: 'candlestick',
+          data: {
+              datasets: [{
+                  label: ticker,
+                  data: chartData,
+                  // Color settings are part of the dataset in v2/v3
+                  color: {
+                    up: '#00C853', // Green for up
+                    down: '#FF5252', // Red for down
+                    unchanged: '#999999', // Gray for unchanged
+                  }
+              }]
+          },
+          options: {
+              title: { display: true, text: `${ticker} Trade Analysis` },
+              plugins: {
+                  // Annotations need to be enabled
+                  annotation: {
+                      annotations: []
+                  }
+              }
+          }
+      };
+  
+      if (tradeAction) {
+          const tradeTime = new Date(tradeAction.time).getTime();
+          const tradeAnnotation = {
+              type: 'line',
+              mode: 'vertical',
+              scaleID: 'x-axis-0',
+              value: tradeTime,
+              borderColor: tradeAction.type === 'buy' ? 'rgba(0, 200, 83, 0.8)' : 'rgba(255, 82, 82, 0.8)',
+              borderWidth: 2,
+              borderDash: [5, 5],
+              label: {
+                  content: `${tradeAction.type.toUpperCase()} @ ${tradeAction.price.toFixed(2)}`,
+                  enabled: true,
+                  position: 'top',
+                  backgroundColor: tradeAction.type === 'buy' ? 'rgba(0, 200, 83, 0.2)' : 'rgba(255, 82, 82, 0.2)',
+                  font: {
+                    style: 'bold'
+                  }
+              }
+          };
+          // Safely add the annotation
+          chartConfig.options.plugins.annotation.annotations.push(tradeAnnotation);
+      }
+  
+      const encodedConfig = encodeURIComponent(JSON.stringify(chartConfig));
+      // Use a version of the API that supports candlestick and annotations, like v3
+      const finalUrl = `https://quickchart.io/chart/render/zm-99355152-3714-4135-a133-c2f845a75569?v=3&c=${encodedConfig}`;
+      console.log(`Generated chart URL (length: ${finalUrl.length}): ${finalUrl.substring(0, 100)}...`);
+      return finalUrl;
     }
-
-    const encodedConfig = encodeURIComponent(JSON.stringify(chartConfig));
-    // Important: Use v=2 for candlestick support in quickchart.io
-    const finalUrl = `https://quickchart.io/chart/render/zm-99355152-3714-4135-a133-c2f845a75569?v=2&c=${encodedConfig}`;
-    console.log(`Generated chart URL: ${finalUrl}`);
-    return finalUrl;
-  }
-);
+  );
 
 
 // ---------------- BOT LOGIC ----------------
@@ -417,69 +425,92 @@ const tradingBotFlow = ai.defineFlow(
             const settings = TICKER_SETTINGS[ticker] || TICKER_SETTINGS['default'];
             const rsi = compute_rsi(closePrices, settings.RSI);
             const {upper, lower} = compute_bollinger(closePrices, settings.BB_WND);
+            const lastRsi = rsi[rsi.length - 1];
+            const lastLowerBand = lower[lower.length -1];
             
-            const context = {
-                ticker,
-                lastPrice,
-                liveCapital,
-                currentPosition: livePositions[ticker] || 'None',
-                rsi: rsi[rsi.length - 1],
-                bollingerBands: {
-                    upper: upper[upper.length-1],
-                    lower: lower[lower.length-1],
-                },
-                recentData: data.slice(-5), // for charting context
-            };
-
-            logOutput += `[${ticker}] Analyzing...\n`;
+            const analysisText = `[${ticker}] Analyzing... Price: $${lastPrice.toFixed(2)}, RSI: ${lastRsi.toFixed(2)}, Lower BB: $${lastLowerBand?.toFixed(2) || 'N/A'}`;
+            console.log(analysisText);
+            logOutput += `${analysisText}\n`;
             
-            try {
-              const {output: aiDecision} = await tradeAnalysisPrompt(context);
+            // Basic Mean Reversion Entry Condition
+            if (lastPrice < lastLowerBand && lastRsi < 30 && !livePositions[ticker]) {
+                const buySignalText = `[${ticker}] Potential BUY Signal. Consulting AI Agent...`;
+                console.log(buySignalText);
+                logOutput += `${buySignalText}\n`;
+                
+                const context = {
+                    ticker,
+                    lastPrice,
+                    rsi: lastRsi,
+                    bollingerBands: {
+                        upper: upper[upper.length-1],
+                        lower: lastLowerBand,
+                    },
+                    // The prompt will simulate the rest based on this data
+                };
+                
+                try {
+                  const {output: aiDecision} = await tradeAnalysisPrompt(context);
 
-              // Check if aiDecision is valid and contains tool requests
-              if (Array.isArray(aiDecision) && aiDecision.some(d => d && d.toolRequest)) {
-                  logOutput += `[${ticker}] AI decided to take action. See Telegram for details.\n`;
-                  // The Genkit framework handles the tool execution automatically.
-                  // We just log that an action was requested.
+                  if (Array.isArray(aiDecision) && aiDecision.some(d => d && d.toolRequest)) {
+                      const buyRequest = aiDecision.find(d => d?.toolRequest?.name === 'sendTelegramMessage' && d?.toolRequest?.input?.text?.includes('BUY'));
+                      
+                      if (buyRequest) {
+                          logOutput += `[${ticker}] AI Agent CONFIRMED a BUY. Executing simulated trade.\n`;
+                          const tradeSize = liveCapital * 0.1; // Allocate 10% of capital
+                          if (liveCapital > tradeSize) {
+                              liveCapital -= tradeSize;
+                              const quantity = tradeSize / lastPrice;
+                              livePositions[ticker] = { qty: quantity, entryPrice: lastPrice };
+                              logOutput += `[${ticker}] SIMULATED BUY: ${quantity.toFixed(4)} units @ $${lastPrice.toFixed(2)}. Capital left: $${liveCapital.toFixed(2)}\n`;
+                          } else {
+                              logOutput += `[${ticker}] Insufficient capital to execute trade.\n`;
+                          }
+                      } else {
+                         logOutput += `[${ticker}] AI Agent REJECTED the trade based on advanced analysis.\n`;
+                      }
 
-                  // Simulate a trade for capital change
-                  const buyRequest = aiDecision.find(d => d?.toolRequest?.name === 'sendTelegramMessage' && d?.toolRequest?.input?.text?.includes('BUY'));
-                  if (buyRequest) {
-                      const tradeSize = liveCapital * 0.1; // Simple 10% allocation
-                      liveCapital -= tradeSize;
-                      livePositions[ticker] = { qty: tradeSize / lastPrice, entryPrice: lastPrice };
-                      logOutput += `[${ticker}] SIMULATED BUY: Spent $${tradeSize.toFixed(2)}. New capital: $${liveCapital.toFixed(2)}\n`;
+                  } else {
+                      logOutput += `[${ticker}] AI decided to HOLD. No tool request was made.\n`;
                   }
-                  
-                  const sellRequest = aiDecision.find(d => d?.toolRequest?.name === 'sendTelegramMessage' && d?.toolRequest?.input?.text?.includes('SELL'));
-                  if (sellRequest && livePositions[ticker]) {
-                      const position = livePositions[ticker];
-                      const pnl = (lastPrice - position.entryPrice) * position.qty;
-                      liveCapital += (position.qty * lastPrice);
-                       logOutput += `[${ticker}] SIMULATED SELL: PnL: $${pnl.toFixed(2)}. New capital: $${liveCapital.toFixed(2)}\n`;
-                      delete livePositions[ticker];
-                  }
 
-              } else {
-                  logOutput += `[${ticker}] AI decided to HOLD.\n`;
-              }
-
-            } catch (e: any) {
-                const errorMsg = `[${ticker}] Error during AI analysis: ${e.message}\n`;
-                console.error(errorMsg);
-                logOutput += errorMsg;
+                } catch (e: any) {
+                    const errorMsg = `[${ticker}] Error during AI analysis: ${e.message}\n`;
+                    console.error(errorMsg);
+                    logOutput += errorMsg;
+                    // Also send error to telegram for remote monitoring
+                    await sendTelegramMessage({text: `<b>⚠️ AI Error on ${ticker}</b>\n<pre>${e.message}</pre>`});
+                }
             }
+             // Basic Profit Taking or Stop Loss
+             else if (livePositions[ticker]) {
+                const position = livePositions[ticker];
+                const pnl = (lastPrice - position.entryPrice) * position.qty;
+                const pnlPercent = ((lastPrice / position.entryPrice) - 1) * 100;
+  
+                // Exit if 5% profit or 2.5% loss
+                if (pnlPercent > 5 || pnlPercent < -2.5) {
+                  const exitType = pnlPercent > 5 ? 'PROFIT' : 'STOP-LOSS';
+                  logOutput += `[${ticker}] SIMULATED SELL (${exitType}): ${position.qty.toFixed(4)} units @ $${lastPrice.toFixed(2)}. PnL: $${pnl.toFixed(2)}\n`;
+                  liveCapital += position.qty * lastPrice;
+                  delete livePositions[ticker];
+                  logOutput += `[System] New capital: $${liveCapital.toFixed(2)}\n`;
+
+                  const reportMsg = `<b>✅ ${ticker} ${exitType}</b>\nExited at: <b>$${lastPrice.toFixed(2)}</b>\nProfit/Loss: <b>$${pnl.toFixed(2)} (${pnlPercent.toFixed(2)}%)</b>\nNew Capital: <b>$${liveCapital.toFixed(2)}</b>`;
+                  await sendTelegramMessage({ text: reportMsg });
+                }
+             }
         }
 
         // Periodic report
         if (Date.now() - lastReportTime > REPORT_INTERVAL * 1000) {
-            const report = `<b>📣 Cycle Report.</b> Simulated Capital: <b>$${liveCapital.toFixed(2)}</b>`;
+            const report = `<b>📣 Cycle Report.</b>\nSimulated Capital: <b>$${liveCapital.toFixed(2)}</b>\nOpen Positions: ${Object.keys(livePositions).length}`;
             await sendTelegramMessage({text: report});
             logOutput += `[System] Sent periodic report to Telegram.\n`;
             lastReportTime = Date.now();
         }
 
-        // Wait for a bit before the next full loop
+        // Wait a bit before the next loop to avoid hitting API rate limits
         await new Promise(resolve => setTimeout(resolve, 5000));
     }
 
@@ -497,3 +528,5 @@ const tradingBotFlow = ai.defineFlow(
 export async function runTradingBot(input: BotInput): Promise<BotOutput> {
   return tradingBotFlow(input);
 }
+
+    
