@@ -31,28 +31,26 @@ export async function runPythonCode(input: { code: string }) {
     const endTime = Date.now();
     const executionTime = (endTime - startTime) / 1000;
 
-    // Mocked execution logic
-    let output = "";
+    // Mocked execution logic based on the provided script
+    let output = `[Mock Execution] Starting smart_bot_final_v6.py...
+[Mock Execution] 🤖 Live paper trading v6 started. Tickers: 27. Current Capital $10000.00
+[Mock Execution] ⌛️ Загружаю данные... (1-2 минуты)
+[Mock Execution] ✅ Загрузка завершена. Анализирую...
+[Mock Execution] 📈 LIVE BUY (trend|MTA:bullish) BTC-USD qty=0.001560 @ 64100.5000 sl=62800.0000 tp=68000.0000
+[Mock Execution] 📣 LIVE БАЛАНС: Equity: $10050.50 | Cash: $8990.00
+[Mock Execution] 📊 РАСШИРЕННЫЙ ОТЧЕТ 📊
+Текущий капитал: $10050.50 (Начальный: $10000.00)
+Общее кол-во сделок: 1
+—
+**Процент побед (Win Rate):** 100.0%
+**Профит-фактор (PF):** inf
+**Макс. просадка (MDD):** $0.00
+**Соотношение Риск/Прибыль:** 1.00
+—
+Динамический риск на сделку: 2.0%
+[Mock Execution] Bot cycle finished. Waiting for next interval...
+`;
     let error = null;
-
-    if (code.trim() === 'print("Hello, World!")') {
-      output = "Hello, World!";
-    } else if (code.includes("import pandas")) {
-        output = `[Mock Execution] Code appears to use pandas.
-Sample output:
-   col1  col2
-0     1     3
-1     2     4`;
-    } else if (code.includes("invalid_syntax")) {
-        error = `  File "<stdin>", line 1
-    invalid_syntax
-           ^
-SyntaxError: invalid syntax`;
-    }
-    else {
-      output = `[Mock Execution] Your Python code would be executed here.
-This is a sample output. Support for full code execution is coming soon!`;
-    }
 
     return {
       libraries: missingLibraries,
