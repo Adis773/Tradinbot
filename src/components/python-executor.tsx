@@ -9,7 +9,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Play, Download, Terminal, Loader, Bot } from "lucide-react";
+import { Play, Download, Terminal, Loader, Bot, Trash2 } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { runTradingBotAction } from "@/app/actions";
 import { Input } from "@/components/ui/input";
