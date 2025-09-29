@@ -1,7 +1,7 @@
 "use server";
 
 import { suggestMissingLibraries } from "@/ai/flows/suggest-missing-libraries";
-import { runTradingBot } from "@/ai/flows/trading-bot-flow";
+import { runTradingBot, BotInput } from "@/ai/flows/trading-bot-flow";
 
 export async function runPythonCode(input: { code: string }) {
   const startTime = Date.now();
@@ -29,10 +29,10 @@ export async function runPythonCode(input: { code: string }) {
   }
 }
 
-export async function runTradingBotAction() {
+export async function runTradingBotAction(input: BotInput) {
     const startTime = Date.now();
     try {
-        const result = await runTradingBot();
+        const result = await runTradingBot(input);
         const endTime = Date.now();
         const executionTime = (endTime - startTime) / 1000;
 
@@ -46,7 +46,7 @@ export async function runTradingBotAction() {
         const executionTime = (endTime - startTime) / 1000;
         return {
             log: "",
-            error: `An error occurred during bot execution: ${e.message}`,
+            error: `Failed to run bot: ${e.message}`,
             executionTime: parseFloat(executionTime.toFixed(2)),
         };
     }

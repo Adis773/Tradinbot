@@ -9,7 +9,9 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Play, Download, Terminal, Loader, Bot, Trash2, Power, Zap } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Play, Download, Terminal, Loader, Bot, Trash2, Power, Zap, DollarSign } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { runTradingBotAction } from "@/app/actions";
 import { Badge } from "./ui/badge";
@@ -20,6 +22,7 @@ export function BotControlPanel() {
   const [error, setError] = useState<string | null>(null);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
   const [elapsedTime, setElapsedTime] = useState(0);
+  const [startCapital, setStartCapital] = useState("10000");
 
   useEffect(() => {
     let timer: NodeJS.Timeout;
@@ -34,12 +37,18 @@ export function BotControlPanel() {
 
 
   const startBot = async () => {
+    const capital = parseFloat(startCapital);
+    if (isNaN(capital) || capital <= 0) {
+      setError("Please enter a valid starting capital.");
+      return;
+    }
+
     setIsExecuting(true);
     setError(null);
-    setLogs([`[System] Initializing AlphaBot v8 Quantum... This may take up to 5 minutes.`]);
+    setLogs([`[System] Initializing AlphaBot v8 Quantum with a simulated capital of $${capital.toFixed(2)}. This may take up to 5 minutes.`]);
 
     try {
-        const result = await runTradingBotAction();
+        const result = await runTradingBotAction({ startCapital: capital });
         
         if (result.error) {
             setError(result.error);
@@ -72,7 +81,7 @@ export function BotControlPanel() {
     a.href = url;
     a.download = "alphabot_log.txt";
     document.body.appendChild(a);
-a.click();
+    a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
   };
@@ -118,10 +127,25 @@ a.click();
               <div className="mb-4 sm:mb-0">
                 <CardTitle className="text-white">Control Panel</CardTitle>
                 <CardDescription className="text-gray-400">
-                  Launch the autonomous market analysis cycle.
+                  Configure and launch the autonomous market analysis cycle.
                 </CardDescription>
               </div>
               <div className="flex items-center gap-4">
+                <div className="grid w-full max-w-sm items-center gap-1.5">
+                  <Label htmlFor="capital" className="text-gray-300">Simulated Start Capital</Label>
+                  <div className="relative">
+                    <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-gray-400" />
+                    <Input 
+                      type="number" 
+                      id="capital" 
+                      placeholder="e.g., 10000"
+                      value={startCapital}
+                      onChange={(e) => setStartCapital(e.target.value)}
+                      disabled={isExecuting}
+                      className="pl-10 bg-gray-900/50 border-gray-600 focus:ring-primary"
+                    />
+                  </div>
+                </div>
                  <Button onClick={startBot} size="lg" className="bg-primary hover:bg-primary/90 text-primary-foreground w-64 h-14 text-lg self-end shadow-lg shadow-primary/20" disabled={isExecuting}>
                   {isExecuting ? (
                     <Loader className="mr-2 h-6 w-6 animate-spin" />
@@ -152,7 +176,7 @@ a.click();
                   variant="ghost"
                   size="icon"
                   onClick={handleClearLogs}
-                  disabled={logs.length === 0}
+                  disabled={logs.length === 0 || isExecuting}
                   aria-label="Clear logs"
                   className="text-gray-400 hover:text-white hover:bg-gray-700"
                 >
@@ -162,7 +186,7 @@ a.click();
                   variant="ghost"
                   size="icon"
                   onClick={handleDownloadLog}
-                  disabled={logs.length === 0}
+                  disabled={logs.length === 0 || isExecuting}
                   aria-label="Download log"
                   className="text-gray-400 hover:text-white hover:bg-gray-700"
                 >
@@ -184,6 +208,12 @@ a.click();
                 ) : (
                   <div className="flex items-center justify-center h-full text-gray-500">
                     <p>Awaiting launch command to begin analysis cycle.</p>
+                  </div>
+                )}
+                 {error && (
+                  <div className="mt-4 p-4 bg-red-900/50 border border-red-500/50 rounded-md text-red-300">
+                    <p className="font-bold">Execution Error:</p>
+                    <p>{error}</p>
                   </div>
                 )}
               </div>

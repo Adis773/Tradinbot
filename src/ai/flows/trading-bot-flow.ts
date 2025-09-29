@@ -19,7 +19,6 @@ import axios from 'axios';
 const TELEGRAM_TOKEN = process.env.TELEGRAM_TOKEN || "8416048420:AAEmA1FitnwWyTNfEASOxEJ2swgAEd3dngo";
 const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID || "7927908907";
 
-const START_CAPITAL = 10000.0;
 const TRADE_COOLDOWN = 60; // seconds
 const REPORT_INTERVAL = 60; // seconds
 
@@ -90,7 +89,7 @@ const sendTelegramPhoto = ai.defineTool(
     name: 'sendTelegramPhoto',
     description: 'Sends a photo to a specified Telegram chat with a caption.',
     inputSchema: z.object({
-        photoUrl: z.string().describe("The URL of the photo to send."),
+        photoUrl: z.string().url().describe("The URL of the photo to send. Must be a valid, publicly accessible URL."),
         caption: z.string().optional().describe("The caption for the photo. Can include HTML formatting."),
     }),
     outputSchema: z.object({ success: z.boolean(), message: z.string() }),
@@ -111,8 +110,11 @@ const sendTelegramPhoto = ai.defineTool(
         });
         return { success: true, message: "Photo sent." };
     } catch (e: any) {
-        const msg = `TG send photo error: ${e.response?.data?.description || e.message}`;
-        console.error(msg);
+        // Axios wraps the error response in `e.response.data`
+        const errorDescription = e.response?.data?.description || e.message;
+        const msg = `TG send photo error: ${errorDescription}`;
+        console.error(msg); // Log the detailed error
+        // Return the specific error message to the flow
         return { success: false, message: msg };
     }
   }
@@ -174,81 +176,111 @@ const getStockData = ai.defineTool(
 const getTopAssets = ai.defineTool(
   {
     name: 'getTopAssets',
-    description: 'Gets a list of top 50 trending and volatile stocks and cryptocurrencies.',
-    inputSchema: z.object({}),
+    description: 'Gets a list of top trending and volatile stocks and cryptocurrencies.',
+    inputSchema: z.object({count: z.number().optional().default(25)}),
     outputSchema: z.array(z.string()),
   },
-  async () => {
+  async ({count}) => {
     // This is a mock. In a real scenario, this would use an API like CoinMarketCap, a news API, or a stock screener.
     const stocks = ["AAPL", "MSFT", "GOOGL", "AMZN", "TSLA", "NVDA", "JPM", "V", "PG", "NFLX", "JNJ", "WMT", "DIS", "KO", "PFE", "BAC", "XOM", "CVX", "COST", "CRM"];
     const crypto = ["BTC-USD", "ETH-USD", "BNB-USD", "SOL-USD", "DOGE-USD", "XRP-USD", "ADA-USD", "AVAX-USD", "DOT-USD", "SHIB-USD"];
     // To make it dynamic, we'll shuffle and pick a subset.
-    return [...stocks, ...crypto].sort(() => 0.5 - Math.random()).slice(0, 25);
+    return [...stocks, ...crypto].sort(() => 0.5 - Math.random()).slice(0, count);
   }
 );
 
 const generateChart = ai.defineTool(
   {
     name: 'generateChart',
-    description: 'Generates a financial chart URL using an external API.',
+    description: 'Generates a financial chart URL using an external API for a given stock ticker and its data.',
     inputSchema: z.object({
-        ticker: z.string(),
+        ticker: z.string().describe("The stock ticker symbol (e.g., 'AAPL')."),
         data: z.array(z.object({
-            Date: z.string(),
+            Date: z.string().describe("Date of the data point in ISO format."),
             Open: z.number(),
             High: z.number(),
             Low: z.number(),
             Close: z.number(),
-        })),
+        })).describe("Historical price data for the chart."),
         tradeAction: z.object({
             type: z.enum(["buy", "sell"]),
             price: z.number(),
-            time: z.string(),
-        }).optional(),
+            time: z.string().describe("The ISO timestamp of the trade action."),
+        }).optional().describe("An optional trade action to annotate on the chart."),
     }),
-    outputSchema: z.string().url(),
+    outputSchema: z.string().url().describe("A URL of the generated chart image."),
   },
   async ({ ticker, data, tradeAction }) => {
-    const labels = data.map(d => new Date(d.Date).toLocaleTimeString());
-    const closePrices = data.map(d => d.Close);
-    
-    const chartConfig = {
-        type: 'line',
+    // We'll use a candlestick chart for better visualization
+    const chartData = data.slice(-100).map(d => ({
+        x: new Date(d.Date).getTime(),
+        o: d.Open,
+        h: d.High,
+        l: d.Low,
+        c: d.Close
+    }));
+
+    const chartConfig: any = {
+        type: 'candlestick',
         data: {
-            labels: labels,
             datasets: [{
-                label: 'Close Price',
-                data: closePrices,
-                borderColor: 'rgb(54, 162, 235)',
-                fill: false,
-                pointRadius: 0,
+                label: ticker,
+                data: chartData,
+                color: {
+                  up: '#00C853',
+                  down: '#FF5252',
+                  unchanged: '#999999',
+                }
             }]
         },
         options: {
-            title: { display: true, text: `${ticker} Chart` },
-            // ... other chart.js options
+            title: { display: true, text: `${ticker} Trade Analysis` },
+            plugins: {
+                annotation: {
+                    annotations: []
+                }
+            }
         }
     };
 
     if (tradeAction) {
-        // Add annotation for trade action - simplified for quickchart.io
+        // Add a line and a label for the trade action
+        const tradeTime = new Date(tradeAction.time).getTime();
+        chartConfig.options.plugins.annotation.annotations.push({
+            type: 'line',
+            mode: 'vertical',
+            scaleID: 'x-axis-0',
+            value: tradeTime,
+            borderColor: tradeAction.type === 'buy' ? 'rgba(0, 200, 83, 0.7)' : 'rgba(255, 82, 82, 0.7)',
+            borderWidth: 2,
+            label: {
+                content: `${tradeAction.type.toUpperCase()} @ ${tradeAction.price.toFixed(2)}`,
+                enabled: true,
+                position: 'top'
+            }
+        });
     }
 
     const encodedConfig = encodeURIComponent(JSON.stringify(chartConfig));
-    return `https://quickchart.io/chart?c=${encodedConfig}`;
+    // Important: Use v=2 for candlestick support in quickchart.io
+    const finalUrl = `https://quickchart.io/chart/render/zm-99355152-3714-4135-a133-c2f845a75569?v=2&c=${encodedConfig}`;
+    console.log(`Generated chart URL: ${finalUrl}`);
+    return finalUrl;
   }
 );
 
 
 // ---------------- BOT LOGIC ----------------
 
-const BotInputSchema = z.object({});
+const BotInputSchema = z.object({
+    startCapital: z.number().positive().default(10000),
+});
 export type BotInput = z.infer<typeof BotInputSchema>;
 
 const BotOutputSchema = z.object({log: z.string()});
 export type BotOutput = z.infer<typeof BotOutputSchema>;
 
-// Helper functions (RSI, Bollinger) remain the same
+// Helper functions (RSI, Bollinger)
 function compute_rsi(series: number[], period = 14): number[] {
   const rsi: number[] = [];
   let gains: number[] = [];
@@ -336,7 +368,7 @@ const tradeAnalysisPrompt = ai.definePrompt({
     - Confirmation 1 (Momentum): MACD shows bullish divergence or flattening negative momentum.
     - Confirmation 2 (Trend Context): Price is near or above the daily VWAP or Ichimoku cloud.
     - Confirmation 3 (Order Flow): You see signs of seller exhaustion.
-    - Action: If all confirmed, calculate position size based on risk parameters. Then, you MUST use the tools in this EXACT order: 'sendTelegramMessage' announcing the BUY, 'generateChart', then 'sendTelegramPhoto' with the chart.
+    - Action: If all confirmed, calculate position size based on risk parameters. Then, you MUST use the tools in this EXACT order: 'sendTelegramMessage' announcing the BUY, 'generateChart', then 'sendTelegramPhoto' with the chart URL returned by 'generateChart'.
 
 2.  **SELL Signal (Profit Taking or Stop Loss):**
     - Condition: An open position hits its take-profit, stop-loss, or an MR SELL signal is generated.
@@ -355,16 +387,16 @@ const tradingBotFlow = ai.defineFlow(
     inputSchema: BotInputSchema,
     outputSchema: BotOutputSchema,
   },
-  async () => {
+  async ({startCapital}) => {
     let logOutput = "";
     
-    await sendTelegramMessage({text: `<b>🤖 AlphaBot v8 Quantum Started.</b> Analyzing market for >100x opportunities...`});
-    logOutput += `[System] Bot started. Fetching dynamic top-tier asset list.\n`;
+    await sendTelegramMessage({text: `<b>🤖 AlphaBot v8 Quantum Started.</b>\nInitial Simulated Capital: <b>$${startCapital.toFixed(2)}</b>\nAnalyzing market for >100x opportunities...`});
+    logOutput += `[System] Bot started with $${startCapital.toFixed(2)}. Fetching dynamic top-tier asset list.\n`;
     
-    const tickers = await getTopAssets({});
+    const tickers = await getTopAssets({count: 30});
     logOutput += `[System] Analyzing ${tickers.length} top assets: ${tickers.join(', ')}\n`;
 
-    let liveCapital = START_CAPITAL;
+    let liveCapital = startCapital;
     let livePositions: {[key: string]: any} = {};
     let lastReportTime = Date.now();
 
@@ -375,7 +407,10 @@ const tradingBotFlow = ai.defineFlow(
     while (Date.now() - startTime < analysisDuration) {
         for (const ticker of tickers) {
             const data = await getStockData({ticker, interval: '15m', period: '5d'});
-            if (!data || data.length < 20) continue;
+            if (!data || data.length < 20) {
+              logOutput += `[${ticker}] Insufficient data. Skipping.\n`;
+              continue;
+            }
 
             const closePrices = data.map((d: any) => d.Close);
             const lastPrice = closePrices[closePrices.length - 1];
@@ -389,32 +424,28 @@ const tradingBotFlow = ai.defineFlow(
 
             Asset: ${ticker}
             Current Price: ${lastPrice.toFixed(4)}
-            Capital: ${liveCapital.toFixed(2)}
-            Current Position: ${JSON.stringify(livePositions[ticker] || 'None')}
+            Simulated Capital: ${liveCapital.toFixed(2)}
+            Current Simulated Position: ${JSON.stringify(livePositions[ticker] || 'None')}
             
             Key Technical Indicators:
             - RSI(${settings.RSI}): ${rsi[rsi.length - 1].toFixed(2)}
             - Bollinger Bands(${settings.BB_WND}): Upper=${upper[upper.length - 1].toFixed(4)}, Lower=${lower[lower.length - 1].toFixed(4)}
+            - Recent Data for Charting: ${JSON.stringify(data.slice(-5))}
             
-            Provide your decision (BUY, SELL, or HOLD) and reasoning. If a trade is warranted, call the required tools.
+            Provide your decision (BUY, SELL, or HOLD) and reasoning. If a trade is warranted, call the required tools. For a BUY, you must generate and send the chart.
             `;
 
-            logOutput += `[${ticker}] Analyzing...\n${context}\n`;
+            logOutput += `[${ticker}] Analyzing...\n`;
             
             try {
+              // Note: The prompt is passed in the `prompt` field, not as the top-level argument.
               const {output: aiDecision} = await tradeAnalysisPrompt({prompt: context});
 
-              // Check if aiDecision and its content are valid
+              // Check if aiDecision is valid and contains tool requests
               if (Array.isArray(aiDecision) && aiDecision.some(d => d && d.toolRequest)) {
                   logOutput += `[${ticker}] AI decided to take action. See Telegram for details.\n`;
-                  for(const part of aiDecision) {
-                      if(part && part.toolRequest) {
-                          console.log('Tool call requested:', part.toolRequest);
-                          // In a real app, you'd execute the tool and feed the result back to the AI.
-                          // For now, we are just logging the request.
-                          // The 'sendTelegramMessage' tool defined above will be called by the Genkit framework.
-                      }
-                  }
+                  // The Genkit framework handles the tool execution automatically.
+                  // We just log that an action was requested.
               } else {
                   logOutput += `[${ticker}] AI decided to HOLD.\n`;
               }
@@ -428,9 +459,9 @@ const tradingBotFlow = ai.defineFlow(
 
         // Periodic report
         if (Date.now() - lastReportTime > REPORT_INTERVAL * 1000) {
-            const report = `<b>📣 Cycle Report.</b> Capital (simulated): <b>$${liveCapital.toFixed(2)}</b>`;
+            const report = `<b>📣 Cycle Report.</b> Simulated Capital: <b>$${liveCapital.toFixed(2)}</b>`;
             await sendTelegramMessage({text: report});
-            logOutput += `${report}\n`;
+            logOutput += `[System] Sent periodic report to Telegram.\n`;
             lastReportTime = Date.now();
         }
 
@@ -439,9 +470,9 @@ const tradingBotFlow = ai.defineFlow(
     }
 
 
-    const finalReport = `<b>🏁 Bot cycle complete.</b> Final Capital (simulated): <b>$${liveCapital.toFixed(2)}</b>`;
+    const finalReport = `<b>🏁 Bot cycle complete.</b> Final Simulated Capital: <b>$${liveCapital.toFixed(2)}</b>`;
     await sendTelegramMessage({text: finalReport});
-    logOutput += `${finalReport}\n`;
+    logOutput += `[System] Bot cycle finished. Sent final report.\n`;
 
     return {
       log: logOutput,
@@ -449,6 +480,6 @@ const tradingBotFlow = ai.defineFlow(
   }
 );
 
-export async function runTradingBot(): Promise<BotOutput> {
-  return tradingBotFlow({});
+export async function runTradingBot(input: BotInput): Promise<BotOutput> {
+  return tradingBotFlow(input);
 }
