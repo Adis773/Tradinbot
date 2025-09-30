@@ -432,64 +432,62 @@ const tradingBotFlow = ai.defineFlow(
                 
                 try {
                   const result = await tradeAnalysisPrompt(promptText);
-                  if (!result || !result.toolRequests) {
-                    throw new Error("AI agent did not return a valid response with tool requests.");
+
+                  // CRITICAL FIX: Check if result and toolRequests are valid
+                  if (!result || !result.toolRequests || !Array.isArray(result.toolRequests) || result.toolRequests.length === 0) {
+                      throw new Error("AI agent did not return valid tool requests.");
                   }
-
+                  
                   const toolCalls = result.toolRequests;
+                  const buyRequest = toolCalls.find(call => call.tool.name === 'sendTelegramMessage' && call.input.text?.includes('BUY'));
+                  
+                  if (buyRequest) {
+                      logOutput += `[${ticker}] AI Agent CONFIRMED a BUY. Executing simulated trade.\n`;
+                      const tradeSize = liveCapital * 0.1; 
+                      if (liveCapital >= tradeSize) {
+                          liveCapital -= tradeSize;
+                          const quantity = tradeSize / lastPrice;
+                          const timestamp = new Date().toISOString();
+                          livePositions[ticker] = { qty: quantity, entryPrice: lastPrice, timestamp: timestamp };
+                          logOutput += `[${ticker}] SIMULATED BUY: ${quantity.toFixed(4)} units @ $${lastPrice.toFixed(2)}. Capital left: $${liveCapital.toFixed(2)}\n`;
 
-                  if (Array.isArray(toolCalls) && toolCalls.length > 0) {
-                       const buyRequest = toolCalls.find(call => call.tool.name === 'sendTelegramMessage' && call.input.text?.includes('BUY'));
-                      
-                      if (buyRequest) {
-                          logOutput += `[${ticker}] AI Agent CONFIRMED a BUY. Executing simulated trade.\n`;
-                          const tradeSize = liveCapital * 0.1; 
-                          if (liveCapital >= tradeSize) {
-                              liveCapital -= tradeSize;
-                              const quantity = tradeSize / lastPrice;
-                              livePositions[ticker] = { qty: quantity, entryPrice: lastPrice, timestamp: new Date().toISOString() };
-                              logOutput += `[${ticker}] SIMULATED BUY: ${quantity.toFixed(4)} units @ $${lastPrice.toFixed(2)}. Capital left: $${liveCapital.toFixed(2)}\n`;
+                          // Execute the tools the AI requested
+                          await ai.runTool(buyRequest);
+                          logOutput += `[${ticker}] AI Tool '${buyRequest.tool.name}' executed.\n`;
+                          
+                          const chartUrl = await generateChart({
+                              ticker,
+                              data,
+                              tradeAction: { type: 'buy', price: lastPrice, time: timestamp }
+                          });
+                          logOutput += `[${ticker}] AI Tool 'generateChart' executed.\n`;
 
-                              // Now execute the tools the AI requested
-                              let chartUrl = '';
-                              for (const toolCall of toolCalls) {
-                                  if (toolCall.tool.name === 'generateChart') {
-                                    chartUrl = await generateChart({
-                                        ticker,
-                                        data,
-                                        tradeAction: { type: 'buy', price: lastPrice, time: livePositions[ticker].timestamp }
-                                    });
-                                    logOutput += `[${ticker}] AI Tool 'generateChart' executed.\n`;
-                                  } else if (toolCall.tool.name === 'sendTelegramPhoto') {
-                                    if(chartUrl){
-                                        await sendTelegramPhoto({photoUrl: chartUrl, caption: toolCall.input.caption || `<b>BUY SIGNAL: ${ticker}</b>\nPrice: $${lastPrice.toFixed(2)}`});
-                                        logOutput += `[${ticker}] AI Tool 'sendTelegramPhoto' executed.\n`;
-                                    } else {
-                                        logOutput += `[${ticker}] SKIPPING 'sendTelegramPhoto' because chart URL is missing.\n`;
-                                    }
-                                  } else {
-                                     await ai.runTool(toolCall);
-                                     logOutput += `[${ticker}] AI Tool '${toolCall.tool.name}' executed.\n`;
-                                  }
-                              }
+                          if(chartUrl) {
+                            const photoCaption = `<b>BUY SIGNAL: ${ticker}</b>\n<b>Price:</b> $${lastPrice.toFixed(2)}\n<b>RSI:</b> ${lastRsi.toFixed(2)}\n<b>Strategy:</b> Mean Reversion Confirmed`;
+                            await sendTelegramPhoto({photoUrl: chartUrl, caption: photoCaption});
+                            logOutput += `[${ticker}] AI Tool 'sendTelegramPhoto' executed.\n`;
                           } else {
-                              logOutput += `[${ticker}] Insufficient capital to execute trade.\n`;
+                            logOutput += `[${ticker}] SKIPPING 'sendTelegramPhoto' because chart URL is missing.\n`;
                           }
-                      } else {
-                         logOutput += `[${ticker}] AI Agent REJECTED the trade based on advanced analysis.\n`;
-                         const holdMessage = toolCalls.find(call => call.tool.name === 'sendTelegramMessage');
-                         if(holdMessage) await ai.runTool(holdMessage);
-                      }
 
+                      } else {
+                          logOutput += `[${ticker}] Insufficient capital to execute trade.\n`;
+                          await sendTelegramMessage({text: `<b>⚠️ Insufficient Capital on ${ticker}</b>`});
+                      }
                   } else {
-                      logOutput += `[${ticker}] AI decided to HOLD. No tool request was made.\n`;
+                     logOutput += `[${ticker}] AI Agent REJECTED the trade based on advanced analysis.\n`;
+                     const holdMessage = toolCalls.find(call => call.tool.name === 'sendTelegramMessage');
+                     if(holdMessage) await ai.runTool(holdMessage);
                   }
 
                 } catch (e: any) {
-                    const errorMsg = `[${ticker}] Error during AI analysis: ${e.message}\n`;
+                    // This error is often because the AI response is not as expected.
+                    const errorMessage = e.message || 'An unknown error occurred during AI analysis.';
+                    const errorMsg = `[${ticker}] Error during AI analysis: ${errorMessage}\n`;
                     console.error(errorMsg, e.stack);
                     logOutput += errorMsg;
-                    await sendTelegramMessage({text: `<b>⚠️ AI Error on ${ticker}</b>\n<pre>${e.message}</pre>`});
+                    // Send a clearer error message to Telegram
+                    await sendTelegramMessage({text: `<b>⚠️ AI Error on ${ticker}</b>\n<pre>${errorMessage}</pre>`});
                 }
             }
              // Basic Profit Taking or Stop Loss
@@ -535,5 +533,3 @@ const tradingBotFlow = ai.defineFlow(
 export async function runTradingBot(input: BotInput): Promise<BotOutput> {
   return tradingBotFlow(input);
 }
-
-    

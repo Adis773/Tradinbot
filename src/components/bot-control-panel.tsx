@@ -82,7 +82,7 @@ export function BotControlPanel() {
     a.href = url;
     a.download = "alphabot_log.txt";
     document.body.appendChild(a);
-    a.click();
+a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
   };
