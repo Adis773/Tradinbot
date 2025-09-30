@@ -1,4 +1,3 @@
-
 // src/ai/flows/trading-bot-flow.ts
 'use server';
 
@@ -346,37 +345,39 @@ function compute_bollinger(
   return {upper, lower, sma};
 }
 
-const tradeAnalysisPrompt = ai.definePrompt({
-  name: 'tradeAnalysisPrompt',
-  tools: [sendTelegramMessage, sendTelegramPhoto, generateChart],
-  system: `You are an elite quantitative trading AI. Your single goal is to achieve >100x daily profit with >75% win rate, executing limitless trades while managing commission and slippage.
-
-**Core Philosophy:**
-- **Reject Simple Patterns:** Classic TA patterns are deprecated. Your edge comes from statistical arbitrage, market microstructure, and superior execution logic.
-- **Mean Reversion is Primary Alpha:** Your main strategy is Mean Reversion (MR). Identify statistically extreme price deviations and enter *only* when you have confirmation of momentum exhaustion.
-- **Order Flow is the Ultimate Confirmation:** Before executing any trade, you MUST simulate an Order Flow analysis. For a BUY signal, you must confirm "evidence of seller exhaustion." For a SELL signal, "evidence of buyer exhaustion." If this confirmation is absent, you MUST NOT trade.
-- **Advanced Indicators are Your Lens:**
-  - **VWAP:** Is the price above VWAP (bullish context) or below (bearish context)?
-  - **Ichimoku Cloud:** Where is the price relative to the Kumo (cloud)?
-  - **MACD:** Use it to spot divergences.
-
-**Execution Mandates:**
-1.  **BUY Signal (Mean Reversion):**
-    - You have received context for a potential BUY signal on a ticker.
-    - Analyze the context (Price, RSI, Bollinger Bands).
-    - Simulate your advanced analysis (VWAP, Ichimoku, MACD, Order Flow).
-    - **Decision:** If all your internal confirmations are met, you MUST respond by calling the tools in this EXACT order:
-        1. 'sendTelegramMessage' to announce the BUY.
-        2. 'generateChart' to create the trade chart.
-        3. 'sendTelegramPhoto' with the URL from 'generateChart' and a detailed caption.
-    - If confirmations are weak, you MUST respond with a 'sendTelegramMessage' call explaining why you are HOLDING.
-
-2.  **SELL Signal (Profit Taking or Stop Loss):**
-    - You have been notified of a position hitting its take-profit or stop-loss.
-    - You MUST use 'sendTelegramMessage' to announce the SELL and the resulting Profit/Loss.
-
-Your response MUST be in the correct tool-use format. Be decisive, disciplined, and leverage your analytical superiority.`,
-});
+const executeTrade = ai.defineTool(
+    {
+      name: 'executeTrade',
+      description: 'Executes a trade decision based on AI analysis. Either BUY or HOLD.',
+      inputSchema: z.object({
+        decision: z.enum(['buy', 'hold']).describe('The trade decision.'),
+        reason: z.string().describe('The reason for the decision.'),
+        ticker: z.string().describe('The stock ticker symbol.'),
+        price: z.number().describe('The price at which the decision is made.'),
+      }),
+      outputSchema: z.void(),
+    },
+    async () => {}
+  );
+  
+  const tradeAnalysisPrompt = ai.definePrompt({
+    name: 'tradeAnalysisPrompt',
+    tools: [executeTrade],
+    system: `You are an elite quantitative trading AI. Your single goal is to achieve >100x daily profit with >75% win rate.
+  
+  **Core Philosophy:**
+  - **Reject Simple Patterns:** Classic TA patterns are deprecated. Your edge comes from statistical arbitrage and market microstructure.
+  - **Mean Reversion is Primary Alpha:** Your main strategy is Mean Reversion (MR). Identify statistically extreme price deviations and enter *only* when you have confirmation of momentum exhaustion.
+  - **Order Flow is the Ultimate Confirmation:** Before executing any trade, you MUST simulate an Order Flow analysis. For a BUY signal, you must confirm "evidence of seller exhaustion." If this confirmation is absent, you MUST NOT trade.
+  
+  **Execution Mandates:**
+  - You have received context for a potential BUY signal on a ticker.
+  - You MUST analyze the context (Price, RSI, Bollinger Bands).
+  - You MUST simulate your advanced analysis (VWAP, Ichimoku, MACD, Order Flow).
+  - **Decision:** Based on your total analysis, you MUST call the 'executeTrade' tool with a decision of 'buy' or 'hold' and a concise reason.
+  
+  Your response MUST be a call to the 'executeTrade' tool. Be decisive, disciplined, and leverage your analytical superiority.`,
+  });
 
 
 const tradingBotFlow = ai.defineFlow(
@@ -433,16 +434,14 @@ const tradingBotFlow = ai.defineFlow(
                 try {
                   const result = await tradeAnalysisPrompt(promptText);
 
-                  // CRITICAL FIX: Check if result and toolRequests are valid
-                  if (!result || !result.toolRequests || !Array.isArray(result.toolRequests) || result.toolRequests.length === 0) {
-                      throw new Error("AI agent did not return valid tool requests.");
+                  if (!result || !result.toolRequests || result.toolRequests.length === 0) {
+                      throw new Error("AI agent did not return a valid tool request.");
                   }
                   
-                  const toolCalls = result.toolRequests;
-                  const buyRequest = toolCalls.find(call => call.tool.name === 'sendTelegramMessage' && call.input.text?.includes('BUY'));
+                  const tradeDecision = result.toolRequests[0];
                   
-                  if (buyRequest) {
-                      logOutput += `[${ticker}] AI Agent CONFIRMED a BUY. Executing simulated trade.\n`;
+                  if (tradeDecision.tool.name === 'executeTrade' && tradeDecision.input.decision === 'buy') {
+                      logOutput += `[${ticker}] AI Agent CONFIRMED a BUY. Reason: ${tradeDecision.input.reason}\n`;
                       const tradeSize = liveCapital * 0.1; 
                       if (liveCapital >= tradeSize) {
                           liveCapital -= tradeSize;
@@ -451,23 +450,21 @@ const tradingBotFlow = ai.defineFlow(
                           livePositions[ticker] = { qty: quantity, entryPrice: lastPrice, timestamp: timestamp };
                           logOutput += `[${ticker}] SIMULATED BUY: ${quantity.toFixed(4)} units @ $${lastPrice.toFixed(2)}. Capital left: $${liveCapital.toFixed(2)}\n`;
 
-                          // Execute the tools the AI requested
-                          await ai.runTool(buyRequest);
-                          logOutput += `[${ticker}] AI Tool '${buyRequest.tool.name}' executed.\n`;
+                          // Announce trade
+                          await sendTelegramMessage({text: `<b>📈 BUY: ${ticker}</b>\n<b>Price:</b> $${lastPrice.toFixed(2)}\n<b>Reason:</b> ${tradeDecision.input.reason}`});
                           
                           const chartUrl = await generateChart({
                               ticker,
                               data,
                               tradeAction: { type: 'buy', price: lastPrice, time: timestamp }
                           });
-                          logOutput += `[${ticker}] AI Tool 'generateChart' executed.\n`;
 
                           if(chartUrl) {
-                            const photoCaption = `<b>BUY SIGNAL: ${ticker}</b>\n<b>Price:</b> $${lastPrice.toFixed(2)}\n<b>RSI:</b> ${lastRsi.toFixed(2)}\n<b>Strategy:</b> Mean Reversion Confirmed`;
+                            const photoCaption = `<b>BUY SIGNAL: ${ticker}</b>\n<b>Price:</b> $${lastPrice.toFixed(2)}\n<b>RSI:</b> ${lastRsi.toFixed(2)}\n<b>Strategy:</b> Mean Reversion Confirmed by AI`;
                             await sendTelegramPhoto({photoUrl: chartUrl, caption: photoCaption});
-                            logOutput += `[${ticker}] AI Tool 'sendTelegramPhoto' executed.\n`;
+                            logOutput += `[${ticker}] Trade chart sent to Telegram.\n`;
                           } else {
-                            logOutput += `[${ticker}] SKIPPING 'sendTelegramPhoto' because chart URL is missing.\n`;
+                            logOutput += `[${ticker}] SKIPPING chart send because chart URL is missing.\n`;
                           }
 
                       } else {
@@ -475,18 +472,16 @@ const tradingBotFlow = ai.defineFlow(
                           await sendTelegramMessage({text: `<b>⚠️ Insufficient Capital on ${ticker}</b>`});
                       }
                   } else {
-                     logOutput += `[${ticker}] AI Agent REJECTED the trade based on advanced analysis.\n`;
-                     const holdMessage = toolCalls.find(call => call.tool.name === 'sendTelegramMessage');
-                     if(holdMessage) await ai.runTool(holdMessage);
+                     const reason = tradeDecision.input.reason || 'Advanced analysis did not confirm.';
+                     logOutput += `[${ticker}] AI Agent REJECTED the trade. Reason: ${reason}\n`;
+                     await sendTelegramMessage({text: `<b>HOLD: ${ticker}</b>\n<b>Reason:</b> ${reason}`});
                   }
 
                 } catch (e: any) {
-                    // This error is often because the AI response is not as expected.
                     const errorMessage = e.message || 'An unknown error occurred during AI analysis.';
                     const errorMsg = `[${ticker}] Error during AI analysis: ${errorMessage}\n`;
                     console.error(errorMsg, e.stack);
                     logOutput += errorMsg;
-                    // Send a clearer error message to Telegram
                     await sendTelegramMessage({text: `<b>⚠️ AI Error on ${ticker}</b>\n<pre>${errorMessage}</pre>`});
                 }
             }

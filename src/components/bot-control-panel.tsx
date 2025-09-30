@@ -203,7 +203,7 @@ a.click();
                   logs.map((log, index) => (
                     <div key={index} className="flex items-start">
                         <span className="text-gray-600 mr-4 select-none">{String(index + 1).padStart(3, ' ')}</span>
-                        <span className="flex-1" dangerouslySetInnerHTML={{ __html: log.replace(/\[/g, '<span class="text-gray-500">[</span>').replace(/\]/g, '<span class="text-gray-500">]</span>').replace(/(Analyzing|BUY|SELL|PROFIT|STOP-LOSS|CONFIRMED|REJECTED|Error|System|AI Error|SKIPPING|SIMULATED BUY|SIMULATED SELL)/g, (match) => {
+                        <span className="flex-1" dangerouslySetInnerHTML={{ __html: log.replace(/\[/g, '<span class="text-gray-500">[</span>').replace(/\]/g, '<span class="text-gray-500">]</span>').replace(/(Analyzing|BUY|SELL|PROFIT|STOP-LOSS|CONFIRMED|REJECTED|Error|System|AI Error|SKIPPING|SIMULATED BUY|SIMULATED SELL|HOLD)/g, (match) => {
                             switch(match) {
                                 case 'Analyzing': return `<span class="text-cyan-400">${match}</span>`;
                                 case 'SIMULATED BUY': return `<span class="text-green-400 font-bold">${match}</span>`;
@@ -214,6 +214,7 @@ a.click();
                                 case 'STOP-LOSS': return `<span class="text-red-300">${match}</span>`;
                                 case 'CONFIRMED': return `<span class="text-green-500 font-bold">${match}</span>`;
                                 case 'REJECTED': return `<span class="text-yellow-500">${match}</span>`;
+                                case 'HOLD': return `<span class="text-yellow-500">${match}</span>`;
                                 case 'Error': return `<span class="text-red-500 font-bold">${match}</span>`;
                                 case 'AI Error': return `<span class="text-red-400 font-bold">${match}</span>`;
                                 case 'SKIPPING': return `<span class="text-yellow-600">${match}</span>`;
