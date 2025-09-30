@@ -254,16 +254,20 @@ const generateChart = ai.defineTool(
   
       const encodedConfig = encodeURIComponent(JSON.stringify(chartConfig));
       const shortUrlBase = "https://quickchart.io/chart/render/zm-";
+      // Using a shortener URL to prevent hitting length limits
       const finalUrl = `${shortUrlBase}${Buffer.from(encodedConfig).toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_')}`;
 
-      if (finalUrl.length > 8192) { // Telegram's URL length limit is generous, but good to check
-        console.warn(`Chart URL for ${ticker} is very long (${finalUrl.length} bytes). This could be an issue.`);
-        // Fallback or error
-        const errorChartUrl = `https://quickchart.io/chart?c={type:'text',data:{text:'Chart URL too long for ${ticker}'}}`;
-        return errorChartUrl;
+      if (finalUrl.length > 8192) {
+        console.warn(`Chart URL for ${ticker} is very long (${finalUrl.length} bytes). Falling back to non-shortened URL.`);
+        const longUrl = `https://quickchart.io/chart?c=${encodedConfig}`;
+        if (longUrl.length > 8192) {
+            console.error(`Fallback chart URL for ${ticker} is still too long. Returning error chart.`);
+            return `https://quickchart.io/chart?c={type:'text',data:{text:'Chart URL too long for ${ticker}'}}`;
+        }
+        return longUrl;
       }
       
-      return `https://quickchart.io/chart?c=${encodedConfig}`;
+      return finalUrl;
     }
   );
 
@@ -429,7 +433,7 @@ const tradingBotFlow = ai.defineFlow(
                 try {
                   const result = await tradeAnalysisPrompt(promptText);
                   if (!result || !result.toolRequests) {
-                    throw new Error("AI agent did not return a valid response.");
+                    throw new Error("AI agent did not return a valid response with tool requests.");
                   }
 
                   const toolCalls = result.toolRequests;
@@ -460,6 +464,8 @@ const tradingBotFlow = ai.defineFlow(
                                     if(chartUrl){
                                         await sendTelegramPhoto({photoUrl: chartUrl, caption: toolCall.input.caption || `<b>BUY SIGNAL: ${ticker}</b>\nPrice: $${lastPrice.toFixed(2)}`});
                                         logOutput += `[${ticker}] AI Tool 'sendTelegramPhoto' executed.\n`;
+                                    } else {
+                                        logOutput += `[${ticker}] SKIPPING 'sendTelegramPhoto' because chart URL is missing.\n`;
                                     }
                                   } else {
                                      await ai.runTool(toolCall);

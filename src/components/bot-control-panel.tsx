@@ -103,14 +103,14 @@ export function BotControlPanel() {
   }
 
   return (
-    <div className="flex flex-col min-h-screen bg-gray-900 text-white font-body">
+    <div className="flex flex-col min-h-screen bg-gray-900 text-white font-sans">
       <header className="flex items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-gray-700/50 shadow-lg">
         <div className="flex items-center gap-3">
           <Bot className="h-8 w-8 text-primary" />
           <h1 className="text-2xl font-semibold text-gray-100">AlphaBot v8 Quantum</h1>
         </div>
         <div className="flex items-center gap-4">
-            <Badge variant={isExecuting ? "default" : "secondary"} className="h-8 text-sm gap-2 border-none">
+            <Badge variant={isExecuting ? "default" : "secondary"} className="h-8 text-sm gap-2 border-none bg-opacity-50">
                 {isExecuting ? <Zap className="h-4 w-4 text-green-400 animate-pulse" /> : <Power className="h-4 w-4 text-red-500" />}
                 {isExecuting ? 'ACTIVE' : 'OFFLINE'}
             </Badge>
@@ -143,7 +143,7 @@ export function BotControlPanel() {
                       value={startCapital}
                       onChange={(e) => setStartCapital(e.target.value)}
                       disabled={isExecuting}
-                      className="pl-10 bg-gray-900/50 border-gray-600 focus:ring-primary"
+                      className="pl-10 bg-gray-900/50 border-gray-600 focus:ring-primary text-white"
                     />
                   </div>
                 </div>
@@ -203,16 +203,20 @@ export function BotControlPanel() {
                   logs.map((log, index) => (
                     <div key={index} className="flex items-start">
                         <span className="text-gray-600 mr-4 select-none">{String(index + 1).padStart(3, ' ')}</span>
-                        <span className="flex-1" dangerouslySetInnerHTML={{ __html: log.replace(/\[/g, '<span class="text-gray-500">[</span>').replace(/\]/g, '<span class="text-gray-500">]</span>').replace(/(Analyzing|BUY|SELL|PROFIT|STOP-LOSS|CONFIRMED|REJECTED|Error|System)/g, (match) => {
+                        <span className="flex-1" dangerouslySetInnerHTML={{ __html: log.replace(/\[/g, '<span class="text-gray-500">[</span>').replace(/\]/g, '<span class="text-gray-500">]</span>').replace(/(Analyzing|BUY|SELL|PROFIT|STOP-LOSS|CONFIRMED|REJECTED|Error|System|AI Error|SKIPPING|SIMULATED BUY|SIMULATED SELL)/g, (match) => {
                             switch(match) {
-                                case 'Analyzing': return `<span class="text-blue-400">${match}</span>`;
+                                case 'Analyzing': return `<span class="text-cyan-400">${match}</span>`;
+                                case 'SIMULATED BUY': return `<span class="text-green-400 font-bold">${match}</span>`;
                                 case 'BUY': return `<span class="text-green-400 font-bold">${match}</span>`;
+                                case 'SIMULATED SELL': return `<span class="text-red-400 font-bold">${match}</span>`;
                                 case 'SELL': return `<span class="text-red-400 font-bold">${match}</span>`;
-                                case 'PROFIT': return `<span class="text-green-400 font-bold">${match}</span>`;
-                                case 'STOP-LOSS': return `<span class="text-red-400 font-bold">${match}</span>`;
-                                case 'CONFIRMED': return `<span class="text-green-500">${match}</span>`;
+                                case 'PROFIT': return `<span class="text-green-300">${match}</span>`;
+                                case 'STOP-LOSS': return `<span class="text-red-300">${match}</span>`;
+                                case 'CONFIRMED': return `<span class="text-green-500 font-bold">${match}</span>`;
                                 case 'REJECTED': return `<span class="text-yellow-500">${match}</span>`;
                                 case 'Error': return `<span class="text-red-500 font-bold">${match}</span>`;
+                                case 'AI Error': return `<span class="text-red-400 font-bold">${match}</span>`;
+                                case 'SKIPPING': return `<span class="text-yellow-600">${match}</span>`;
                                 case 'System': return `<span class="text-purple-400">${match}</span>`;
                                 default: return match;
                             }
@@ -238,5 +242,3 @@ export function BotControlPanel() {
     </div>
   );
 }
-
-    
