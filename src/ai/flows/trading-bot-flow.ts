@@ -15,8 +15,8 @@ import axios from 'axios';
 // ---------------- CONFIG ----------------
 
 // USE ENVIRONMENT VARIABLES FOR SECRETS
-const TELEGRAM_TOKEN = process.env.TELEGRAM_TOKEN || "8416048420:AAEmA1FitnwWyTNfEASOxEJ2swgAEd3dngo";
-const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID || "7927908907";
+const TELEGRAM_TOKEN = process.env.TELEGRAM_TOKEN;
+const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID;
 
 const REPORT_INTERVAL = 60; // seconds
 
