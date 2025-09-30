@@ -45,7 +45,7 @@ export function BotControlPanel() {
 
     setIsExecuting(true);
     setError(null);
-    setLogs([`[System] Initializing AlphaBot v8 Quantum with a simulated capital of $${capital.toFixed(2)}. This may take up to 5 minutes.`]);
+    setLogs([`[System] Initializing AlphaBot v8 Quantum with a simulated capital of $${capital.toFixed(2)}. This may take up to 4 minutes.`]);
 
     try {
         const result = await runTradingBotAction({ startCapital: capital });
@@ -237,3 +237,5 @@ export function BotControlPanel() {
     </div>
   );
 }
+
+    

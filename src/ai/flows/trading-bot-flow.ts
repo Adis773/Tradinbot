@@ -253,12 +253,17 @@ const generateChart = ai.defineTool(
       }
   
       const encodedConfig = encodeURIComponent(JSON.stringify(chartConfig));
-      const finalUrl = `https://quickchart.io/chart/render/zm-99355152-3714-4135-a133-c2f845a75569?v=3&c=${encodedConfig}`;
-      
-      if (finalUrl.length > 2048) {
-        console.warn(`Chart URL for ${ticker} is very long (${finalUrl.length} bytes). Telegram might reject it.`);
+      const shortUrlBase = "https://quickchart.io/chart/render/zm-";
+      const finalUrl = `${shortUrlBase}${Buffer.from(encodedConfig).toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_')}`;
+
+      if (finalUrl.length > 8192) { // Telegram's URL length limit is generous, but good to check
+        console.warn(`Chart URL for ${ticker} is very long (${finalUrl.length} bytes). This could be an issue.`);
+        // Fallback or error
+        const errorChartUrl = `https://quickchart.io/chart?c={type:'text',data:{text:'Chart URL too long for ${ticker}'}}`;
+        return errorChartUrl;
       }
-      return finalUrl;
+      
+      return `https://quickchart.io/chart?c=${encodedConfig}`;
     }
   );
 
